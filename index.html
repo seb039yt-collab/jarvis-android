@@ -1,3 +1,4 @@
+
 <!doctype html>
 <html lang="es">
 <head>
@@ -13,48 +14,93 @@
 <body>
   <div class="app-shell">
     <header class="topbar">
-      <div class="brand"><span class="brand-mark">J</span><div><strong>J.A.R.V.I.S.</strong><small>PERSONAL INTELLIGENCE SYSTEM</small></div></div>
-      <div class="status"><i></i><span id="statusText">SISTEMA LOCAL</span></div>
+      <div class="brand">
+        <span class="brand-mark">J</span>
+        <div>
+          <strong>J.A.R.V.I.S.</strong>
+          <small>PERSONAL INTELLIGENCE SYSTEM</small>
+        </div>
+      </div>
+      <div class="status"><i></i><span id="statusText">SISTEMA EN LÍNEA</span></div>
     </header>
 
     <main>
       <section class="hero">
-        <div class="eyebrow">INTERFAZ PRINCIPAL <span>·</span> PROTOTIPO 01</div>
+        <div class="eyebrow">INTERFAZ PRINCIPAL <span>·</span> PROTOTIPO 02</div>
         <div class="reactor-wrap" aria-label="Núcleo visual de JARVIS">
-          <div class="orbit orbit-a"></div><div class="orbit orbit-b"></div><div class="orbit orbit-c"></div>
-          <div class="reactor"><div class="reactor-inner"><span>J</span><small>CORE</small></div></div>
+          <div class="orbit orbit-a"></div>
+          <div class="orbit orbit-b"></div>
+          <div class="orbit orbit-c"></div>
+          <div class="reactor">
+            <div class="reactor-inner"><span>J</span><small>CORE</small></div>
+          </div>
           <div class="pulse"></div>
         </div>
         <h1>Buenos días.</h1>
         <p class="subtitle">JARVIS está preparado para iniciar.</p>
-        <div class="system-state"><span class="state-dot"></span> NÚCLEO VISUAL ACTIVO <span class="line"></span> V.0.1</div>
+        <div class="system-state">
+          <span class="state-dot"></span>
+          NÚCLEO ACTIVO <span class="line"></span> V.0.2
+        </div>
       </section>
 
       <section class="quick-grid" aria-label="Módulos">
-        <article class="module"><span class="module-icon">◉</span><div><b>INTELIGENCIA</b><small>En preparación</small></div><span class="module-state">●</span></article>
-        <article class="module"><span class="module-icon">⌁</span><div><b>RECONOCIMIENTO DE VOZ</b><small>En preparación</small></div><span class="module-state">●</span></article>
-        <article class="module"><span class="module-icon">⌂</span><div><b>DISPOSITIVO</b><small>Panel local</small></div><span class="module-state">●</span></article>
-        <article class="module"><span class="module-icon">▤</span><div><b>MEMORIA</b><small>En preparación</small></div><span class="module-state">●</span></article>
+        <article class="module">
+          <span class="module-icon">◉</span>
+          <div><b>INTELIGENCIA</b><small>Gemini conectado</small></div>
+          <span class="module-state">●</span>
+        </article>
+        <article class="module">
+          <span class="module-icon">⌁</span>
+          <div><b>RECONOCIMIENTO DE VOZ</b><small>Activación por micrófono</small></div>
+          <span class="module-state">●</span>
+        </article>
+        <article class="module">
+          <span class="module-icon">⌂</span>
+          <div><b>DISPOSITIVO</b><small>Panel local</small></div>
+          <span class="module-state">●</span>
+        </article>
+        <article class="module">
+          <span class="module-icon">▤</span>
+          <div><b>MEMORIA</b><small>Próxima fase</small></div>
+          <span class="module-state">●</span>
+        </article>
       </section>
 
       <section class="console">
-        <div class="console-heading"><div><span class="live-dot"></span> CONSOLA DEL SISTEMA</div><small>SESIÓN LOCAL</small></div>
+        <div class="console-heading">
+          <div><span class="live-dot"></span> CONSOLA DEL SISTEMA</div>
+          <small>SESIÓN ACTIVA</small>
+        </div>
+
         <div class="console-output" id="consoleOutput" aria-live="polite">
           <p><time>JARVIS</time> Núcleo visual iniciado correctamente.</p>
-          <p><time>JARVIS</time> Fase 1 completada: interfaz base disponible.</p>
-          <p><time>SISTEMA</time> La conexión con IA se configurará en una fase posterior.</p>
+          <p><time>JARVIS</time> Conexión con inteligencia artificial disponible.</p>
+          <p><time>SISTEMA</time> Módulo de voz en inicialización.</p>
         </div>
+
         <div class="command-row">
-  <input id="commandInput" type="text"
-    placeholder="Escribe o habla con JARVIS..."
-    autocomplete="off"
-    aria-label="Escribe un mensaje">
+          <input id="commandInput" type="text"
+            placeholder="Escribe o habla con JARVIS..."
+            autocomplete="off"
+            aria-label="Escribe un mensaje">
 
-  <button id="voiceButton" type="button"
-    aria-label="Hablar con JARVIS">🎙️</button>
+          <button id="voiceButton" type="button"
+            aria-label="Hablar con JARVIS">🎙️</button>
 
-  <button id="sendButton" aria-label="Enviar mensaje">➤</button>
+          <button id="sendButton" type="button"
+            aria-label="Enviar mensaje">➤</button>
         </div>
+        <p class="hint">Pulsa el micrófono para hablar con JARVIS.</p>
+      </section>
+    </main>
+
+    <footer>
+      <span>J.A.R.V.I.S. <b>V0.2</b></span>
+      <span>DISEÑADO PARA ANDROID</span>
+    </footer>
+  </div>
+
   <script src="app.js"></script>
 </body>
 </html>
