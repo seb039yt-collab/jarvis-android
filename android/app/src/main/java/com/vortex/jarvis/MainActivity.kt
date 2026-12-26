@@ -88,6 +88,28 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun listenNow() {
+            runOnUiThread {
+                val intent = Intent(
+                    this@MainActivity,
+                    JarvisListeningService::class.java
+                ).apply {
+                    action = "com.vortex.jarvis.LISTEN_NOW"
+                }
+
+                try {
+                    startService(intent)
+                } catch (e: Exception) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "No se pudo activar el micrófono",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun startJarvis() {
             runOnUiThread {
                 val intent = Intent(
