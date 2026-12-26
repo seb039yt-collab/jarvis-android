@@ -1,10 +1,10 @@
 
 package com.vortex.jarvis
 
+import android.Manifest
 import android.app.PendingIntent
 import android.app.RemoteInput
 import android.os.Bundle
-import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -40,6 +40,17 @@ import kotlin.concurrent.thread
 
 class JarvisListeningService : Service(), RecognitionListener {
 
+    companion object {
+        const val ACTION_TEXT_COMMAND =
+            "com.vortex.jarvis.TEXT_COMMAND"
+
+        const val ACTION_LISTEN_NOW =
+            "com.vortex.jarvis.LISTEN_NOW"
+
+        const val ACTION_STOP =
+            "com.vortex.jarvis.STOP"
+    }
+
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
 
@@ -50,6 +61,7 @@ class JarvisListeningService : Service(), RecognitionListener {
     private var speaking = false
     private var receiverRegistered = false
     private var serviceReady = false
+    private var pendingSpeech: String? = null
 
     private enum class WhatsAppReplyState {
         ASK_REPLY,
@@ -65,18 +77,20 @@ class JarvisListeningService : Service(), RecognitionListener {
 
     private val handler = Handler(Looper.getMainLooper())
 
-    private val listeningRestartRunnable = Runnable {
-        if (listeningEnabled && !processing && !speaking) {
-            startListening()
-        }
-    }
-
     private val listeningPrefs by lazy {
         getSharedPreferences("jarvis_settings", Context.MODE_PRIVATE)
     }
 
     private val apiUrl =
         "https://jarvis-api.obsidianboythe.workers.dev/"
+
+    private val listeningRestartRunnable = Runnable {
+        if (serviceReady && listeningEnabled &&
+            !processing && !speaking
+        ) {
+            startListening()
+        }
+    }
 
     private val whatsappReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -106,31 +120,46 @@ class JarvisListeningService : Service(), RecognitionListener {
 
             if (replyIntent != null && remoteInput != null) {
                 whatsappReplyState = WhatsAppReplyState.ASK_REPLY
-                speak("Señor, tiene un mensaje de $sender. Dice: $message. ¿Desea responder?")
+                speak(
+                    "Señor, tiene un mensaje de $sender. " +
+                    "Dice: $message. ¿Desea responder?"
+                )
             } else {
                 whatsappReplyState = null
-                speak("Señor, tiene un mensaje de $sender. Dice: $message. No encuentro la opción de respuesta rápida.")
+                speak(
+                    "Señor, tiene un mensaje de $sender. " +
+                    "Dice: $message. No encuentro la opción de respuesta rápida."
+                )
             }
         }
     }
 
     override fun onCreate() {
-    super.onCreate()
+        super.onCreate()
 
-    if (
-        ContextCompat.checkSelfPermission(
-            this,
-            Manifest.permission.RECORD_AUDIO
-        ) != PackageManager.PERMISSION_GRANTED
-    ) {
-        stopSelf()
-        return
-    }
+        // Comprobar permiso del micrófono antes de iniciar
+        // el servicio de primer plano de tipo micrófono.
+        if (
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.RECORD_AUDIO
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            stopSelf()
+            return
+        }
 
-    broadcastJarvisState("STARTING")
+        broadcastJarvisState("STARTING")
         createNotificationChannel()
-        startForeground(1, createNotification())
-        serviceReady = true
+
+        try {
+            startForeground(1, createNotification())
+            serviceReady = true
+        } catch (e: Exception) {
+            broadcastJarvisState("ERROR")
+            stopSelf()
+            return
+        }
 
         val filter = IntentFilter(
             "com.vortex.jarvis.WHATSAPP_NOTIFICATION"
@@ -150,6 +179,13 @@ class JarvisListeningService : Service(), RecognitionListener {
 
             if (ttsReady) {
                 tts?.language = Locale("es", "CO")
+
+                val waitingMessage = pendingSpeech
+                pendingSpeech = null
+
+                if (!waitingMessage.isNullOrBlank()) {
+                    speak(waitingMessage)
+                }
             }
         }
 
@@ -211,8 +247,18 @@ class JarvisListeningService : Service(), RecognitionListener {
     }
 
     private fun startListening() {
-        if (!listeningEnabled) return
+        if (!serviceReady || !listeningEnabled) return
         if (processing || speaking || recognizer == null) return
+
+        if (
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.RECORD_AUDIO
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            broadcastJarvisState("ERROR")
+            return
+        }
 
         try {
             val intent = Intent(
@@ -240,7 +286,7 @@ class JarvisListeningService : Service(), RecognitionListener {
     }
 
     private fun restartListening() {
-        if (!listeningEnabled) return
+        if (!serviceReady || !listeningEnabled) return
 
         handler.removeCallbacks(listeningRestartRunnable)
 
@@ -367,7 +413,10 @@ class JarvisListeningService : Service(), RecognitionListener {
 
         if (pendingIntent == null || remoteInput == null) {
             whatsappReplyState = null
-            speak("No puedo enviar la respuesta porque WhatsApp no proporcionó la opción de respuesta rápida.")
+            speak(
+                "No puedo enviar la respuesta porque WhatsApp " +
+                "no proporcionó la opción de respuesta rápida."
+            )
             return
         }
 
@@ -401,7 +450,10 @@ class JarvisListeningService : Service(), RecognitionListener {
             pendingReplyIntent = null
             pendingRemoteInput = null
 
-            speak("No pude enviar la respuesta. La notificación ya no está disponible.")
+            speak(
+                "No pude enviar la respuesta. " +
+                "La notificación ya no está disponible."
+            )
 
         } catch (e: Exception) {
             whatsappReplyState = null
@@ -517,7 +569,10 @@ class JarvisListeningService : Service(), RecognitionListener {
             val match = regex.find(command)
 
             if (match == null) {
-                speak("Dígame la hora. Por ejemplo, pon una alarma a las siete treinta.")
+                speak(
+                    "Dígame la hora. Por ejemplo, " +
+                    "pon una alarma a las siete treinta."
+                )
                 return true
             }
 
@@ -685,7 +740,9 @@ class JarvisListeningService : Service(), RecognitionListener {
                 Manifest.permission.CAMERA
             ) != PackageManager.PERMISSION_GRANTED
         ) {
-            speak("Necesito permiso de cámara para controlar la linterna.")
+            speak(
+                "Necesito permiso de cámara para controlar la linterna."
+            )
             return
         }
 
@@ -759,7 +816,8 @@ class JarvisListeningService : Service(), RecognitionListener {
                 startActivity(intent)
 
                 speak(
-                    "Abriendo el chat de ${contact.first} en WhatsApp. Para iniciar la llamada, pulsa el botón de llamada en WhatsApp."
+                    "Abriendo el chat de ${contact.first} en WhatsApp. " +
+                    "Para iniciar la llamada, pulsa el botón de llamada en WhatsApp."
                 )
 
             } catch (e: Exception) {
@@ -867,9 +925,10 @@ class JarvisListeningService : Service(), RecognitionListener {
 
         thread {
             var reply = "No pude conectarme con mi sistema."
+            var connection: HttpURLConnection? = null
 
             try {
-                val connection = URL(apiUrl)
+                connection = URL(apiUrl)
                     .openConnection() as HttpURLConnection
 
                 connection.requestMethod = "POST"
@@ -896,6 +955,7 @@ class JarvisListeningService : Service(), RecognitionListener {
                     connection.inputStream
                 } else {
                     connection.errorStream
+                        ?: throw Exception("Respuesta HTTP $responseCode")
                 }
 
                 val response = stream.bufferedReader().use {
@@ -907,10 +967,11 @@ class JarvisListeningService : Service(), RecognitionListener {
                         .optString("reply", reply)
                 }
 
-                connection.disconnect()
-
             } catch (e: Exception) {
                 reply = "Tengo problemas de conexión."
+
+            } finally {
+                connection?.disconnect()
             }
 
             handler.post {
@@ -922,7 +983,7 @@ class JarvisListeningService : Service(), RecognitionListener {
 
     private fun speak(message: String) {
         if (!ttsReady) {
-            restartListening()
+            pendingSpeech = message
             return
         }
 
@@ -998,9 +1059,14 @@ class JarvisListeningService : Service(), RecognitionListener {
         startId: Int
     ): Int {
 
+        if (!serviceReady) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+
         when (intent?.action) {
 
-            "com.vortex.jarvis.TEXT_COMMAND" -> {
+            ACTION_TEXT_COMMAND -> {
                 val message = intent.getStringExtra("message")
 
                 if (!message.isNullOrBlank()) {
@@ -1012,7 +1078,7 @@ class JarvisListeningService : Service(), RecognitionListener {
                 }
             }
 
-            "com.vortex.jarvis.LISTEN_NOW" -> {
+            ACTION_LISTEN_NOW -> {
                 handler.post {
                     listeningEnabled = true
 
@@ -1021,13 +1087,31 @@ class JarvisListeningService : Service(), RecognitionListener {
                         .apply()
 
                     waitingForCommand = false
-
                     recognizer?.cancel()
 
-                    handler.removeCallbacks(listeningRestartRunnable)
+                    handler.removeCallbacks(
+                        listeningRestartRunnable
+                    )
 
-                    speak("JARVIS está escuchando. Diga Jarvis para llamarme.")
+                    speak(
+                        "JARVIS está escuchando. " +
+                        "Diga Jarvis para llamarme."
+                    )
                 }
+            }
+
+            ACTION_STOP -> {
+                listeningEnabled = false
+                listeningPrefs.edit()
+                    .putBoolean("continuous_listening", false)
+                    .apply()
+
+                handler.removeCallbacksAndMessages(null)
+                recognizer?.cancel()
+
+                broadcastJarvisState("STOPPED")
+                stopSelf(startId)
+                return START_NOT_STICKY
             }
         }
 
@@ -1035,16 +1119,19 @@ class JarvisListeningService : Service(), RecognitionListener {
     }
 
     override fun onDestroy() {
-        listeningEnabled = false
+        serviceReady = false
 
-        listeningPrefs.edit()
-            .putBoolean("continuous_listening", false)
-            .apply()
-
+        // No borrar aquí la preferencia de escucha:
+        // Android también puede destruir el servicio por su cuenta.
         handler.removeCallbacksAndMessages(null)
 
         if (receiverRegistered) {
-            unregisterReceiver(whatsappReceiver)
+            try {
+                unregisterReceiver(whatsappReceiver)
+            } catch (_: Exception) {
+                // El receptor ya no estaba registrado.
+            }
+
             receiverRegistered = false
         }
 
