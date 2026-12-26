@@ -65,18 +65,40 @@ private var whatsappSender = ""
         "https://jarvis-api.obsidianboythe.workers.dev/"
 
     private val whatsappReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            val sender = intent?.getStringExtra("sender") ?: "Alguien"
-            val message = intent?.getStringExtra("message") ?: ""
+    override fun onReceive(context: Context?, intent: Intent?) {
 
-            if (message.isNotBlank() && !processing) {
-                recognizer?.cancel()
-                waitingForCommand = false
-                speak("Señor, tiene un mensaje de $sender. Dice: $message")
-            }
+        val sender = intent?.getStringExtra("sender") ?: "Alguien"
+        val message = intent?.getStringExtra("message") ?: ""
+
+        if (message.isBlank()) return
+
+        @Suppress("DEPRECATION")
+        val replyIntent = intent?.getParcelableExtra<PendingIntent>(
+            "reply_pending_intent"
+        )
+
+        @Suppress("DEPRECATION")
+        val remoteInput = intent?.getParcelableExtra<RemoteInput>(
+            "reply_remote_input"
+        )
+
+        recognizer?.cancel()
+        waitingForCommand = false
+
+        whatsappSender = sender
+        pendingReplyIntent = replyIntent
+        pendingRemoteInput = remoteInput
+        whatsappDraft = ""
+
+        if (replyIntent != null && remoteInput != null) {
+            whatsappReplyState = WhatsAppReplyState.ASK_REPLY
+            speak("Señor, tiene un mensaje de $sender. Dice: $message. ¿Desea responder?")
+        } else {
+            whatsappReplyState = null
+            speak("Señor, tiene un mensaje de $sender. Dice: $message. No encuentro la opción de respuesta rápida.")
         }
     }
-
+    }
     override fun onCreate() {
         super.onCreate()
 
