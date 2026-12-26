@@ -130,6 +130,7 @@ class JarvisListeningService : Service(), RecognitionListener {
     broadcastJarvisState("STARTING")
         createNotificationChannel()
         startForeground(1, createNotification())
+        serviceReady = true
 
         val filter = IntentFilter(
             "com.vortex.jarvis.WHATSAPP_NOTIFICATION"
