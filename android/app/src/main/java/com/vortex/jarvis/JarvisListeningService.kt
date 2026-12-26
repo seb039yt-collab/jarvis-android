@@ -128,15 +128,11 @@ private var whatsappSender = ""
         }
 
         if (SpeechRecognizer.isRecognitionAvailable(this)) {
-            recognizer = SpeechRecognizer.createSpeechRecognizer(this)
-            recognizer?.setRecognitionListener(this)
-
-            handler.postDelayed({
-                startListening()
-            }, 1000)
+    recognizer = SpeechRecognizer.createSpeechRecognizer(this)
+    recognizer?.setRecognitionListener(this)
+} else {
+    broadcastJarvisState("ERROR")
         }
-    }
-
     private fun normalize(text: String): String {
         return Normalizer.normalize(
             text.lowercase(Locale.ROOT),
