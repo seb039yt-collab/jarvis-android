@@ -202,9 +202,15 @@ private var whatsappSender = ""
     }
 
     private fun restartListening() {
-        handler.postDelayed({
+    if (!listeningEnabled) return
+
+    handler.removeCallbacksAndMessages(null)
+
+    handler.postDelayed({
+        if (listeningEnabled) {
             startListening()
-        }, 1200)
+        }
+    }, 1200)
     }
 
     override fun onResults(results: android.os.Bundle?) {
