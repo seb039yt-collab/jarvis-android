@@ -40,7 +40,7 @@ class MainActivity : Activity() {
         window.navigationBarColor = dark
 
         val scroll = ScrollView(this).apply {
-            fillViewport = true
+            isFillViewport = true
             setBackgroundColor(dark)
         }
 
