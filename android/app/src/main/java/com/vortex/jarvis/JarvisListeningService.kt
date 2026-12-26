@@ -81,7 +81,7 @@ class JarvisListeningService : Service(), RecognitionListener {
     }
 
     private fun startListening() {
-        if (processing) return
+        if (processing || recognizer == null) return
 
         try {
             val intent = Intent(
@@ -104,10 +104,14 @@ class JarvisListeningService : Service(), RecognitionListener {
             recognizer?.startListening(intent)
 
         } catch (e: Exception) {
-            handler.postDelayed({
-                startListening()
-            }, 1500)
+            restartListening()
         }
+    }
+
+    private fun restartListening() {
+        handler.postDelayed({
+            startListening()
+        }, 1000)
     }
 
     override fun onResults(results: android.os.Bundle?) {
@@ -126,7 +130,6 @@ class JarvisListeningService : Service(), RecognitionListener {
         }
 
         if (!waitingForCommand) {
-
             if (spokenText.contains("jarvis")) {
                 val command = spokenText
                     .substringAfter("jarvis")
@@ -141,7 +144,6 @@ class JarvisListeningService : Service(), RecognitionListener {
             } else {
                 restartListening()
             }
-
         } else {
             waitingForCommand = false
             sendToJarvis(spokenText)
@@ -206,40 +208,44 @@ class JarvisListeningService : Service(), RecognitionListener {
     }
 
     private fun speak(message: String) {
-    if (!ttsReady) {
-        restartListening()
-        return
+        if (!ttsReady) {
+            restartListening()
+            return
+        }
+
+        tts?.setOnUtteranceProgressListener(
+            object : UtteranceProgressListener() {
+
+                override fun onStart(utteranceId: String?) {}
+
+                override fun onDone(utteranceId: String?) {
+                    handler.post {
+                        if (!processing) {
+                            startListening()
+                        }
+                    }
+                }
+
+                override fun onError(utteranceId: String?) {
+                    handler.post {
+                        if (!processing) {
+                            startListening()
+                        }
+                    }
+                }
+            }
+        )
+
+        tts?.speak(
+            message,
+            TextToSpeech.QUEUE_FLUSH,
+            null,
+            "jarvis_response"
+        )
     }
 
-    tts?.setOnUtteranceProgressListener(
-        object : UtteranceProgressListener() {
-
-            override fun onStart(utteranceId: String?) {}
-
-            override fun onDone(utteranceId: String?) {
-                handler.post {
-                    if (!processing) {
-                        startListening()
-                    }
-                }
-            }
-
-            override fun onError(utteranceId: String?) {
-                handler.post {
-                    if (!processing) {
-                        startListening()
-                    }
-                }
-            }
-        }
-    )
-
-    tts?.speak(
-        message,
-        TextToSpeech.QUEUE_FLUSH,
-        null,
-        "jarvis_response"
-    )
+    override fun onError(error: Int) {
+        restartListening()
     }
 
     override fun onReadyForSpeech(params: android.os.Bundle?) {}
