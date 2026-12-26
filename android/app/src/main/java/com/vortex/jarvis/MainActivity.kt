@@ -1,12 +1,14 @@
 
 package com.vortex.jarvis
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.webkit.JavascriptInterface
-import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -17,6 +19,11 @@ class MainActivity : Activity() {
 
     private val webUrl =
         "https://seb039yt-collab.github.io/jarvis-android/"
+
+    private val permissionRequestCode = 1001
+
+    private var pendingAction: String? = null
+    private var pendingMessage: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,14 +58,133 @@ class MainActivity : Activity() {
             }
         }
 
-        webView.webChromeClient = WebChromeClient()
-
         setContentView(webView)
 
         if (savedInstanceState == null) {
             webView.loadUrl(webUrl)
         } else {
             webView.restoreState(savedInstanceState)
+        }
+
+        checkInitialPermissions()
+    }
+
+    private fun checkInitialPermissions() {
+        val permissions = mutableListOf<String>()
+
+        if (
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            permissions.add(Manifest.permission.RECORD_AUDIO)
+        }
+
+        if (
+            Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+
+        if (permissions.isNotEmpty()) {
+            requestPermissions(
+                permissions.toTypedArray(),
+                permissionRequestCode
+            )
+        }
+    }
+
+    private fun hasMicrophonePermission(): Boolean {
+        return checkSelfPermission(
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun runJarvisAction(
+        action: String,
+        message: String? = null
+    ) {
+        if (!hasMicrophonePermission()) {
+            pendingAction = action
+            pendingMessage = message
+
+            requestPermissions(
+                arrayOf(Manifest.permission.RECORD_AUDIO),
+                permissionRequestCode
+            )
+
+            return
+        }
+
+        startJarvisService(action, message)
+    }
+
+    private fun startJarvisService(
+        action: String,
+        message: String? = null
+    ) {
+        val intent = Intent(
+            this,
+            JarvisListeningService::class.java
+        ).apply {
+            this.action = action
+
+            if (!message.isNullOrBlank()) {
+                putExtra("message", message)
+            }
+        }
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(intent)
+            } else {
+                startService(intent)
+            }
+        } catch (e: Exception) {
+            Toast.makeText(
+                this,
+                "No se pudo iniciar JARVIS. Comprueba los permisos.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(
+            requestCode,
+            permissions,
+            grantResults
+        )
+
+        if (requestCode == permissionRequestCode) {
+
+            if (hasMicrophonePermission()) {
+
+                val action = pendingAction
+                val message = pendingMessage
+
+                pendingAction = null
+                pendingMessage = null
+
+                if (action != null) {
+                    startJarvisService(action, message)
+                }
+
+            } else {
+                pendingAction = null
+                pendingMessage = null
+
+                Toast.makeText(
+                    this,
+                    "JARVIS necesita permiso del micrófono para escuchar.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
         }
     }
 
@@ -67,65 +193,28 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun sendCommand(message: String) {
             runOnUiThread {
-                val intent = Intent(
-                    this@MainActivity,
-                    JarvisListeningService::class.java
-                ).apply {
-                    action = "com.vortex.jarvis.TEXT_COMMAND"
-                    putExtra("message", message)
-                }
-
-                try {
-                    startForegroundService(intent)
-                } catch (e: Exception) {
-                    Toast.makeText(
-                        this@MainActivity,
-                        "No se pudo enviar el comando",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
+                runJarvisAction(
+                    "com.vortex.jarvis.TEXT_COMMAND",
+                    message
+                )
             }
         }
 
         @JavascriptInterface
         fun listenNow() {
             runOnUiThread {
-                val intent = Intent(
-                    this@MainActivity,
-                    JarvisListeningService::class.java
-                ).apply {
-                    action = "com.vortex.jarvis.LISTEN_NOW"
-                }
-
-                try {
-                    startForegroundService(intent)
-                } catch (e: Exception) {
-                    Toast.makeText(
-                        this@MainActivity,
-                        "No se pudo activar JARVIS. Comprueba los permisos.",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
+                runJarvisAction(
+                    "com.vortex.jarvis.LISTEN_NOW"
+                )
             }
         }
 
         @JavascriptInterface
         fun startJarvis() {
             runOnUiThread {
-                try {
-                    startForegroundService(
-                        Intent(
-                            this@MainActivity,
-                            JarvisListeningService::class.java
-                        )
-                    )
-                } catch (e: Exception) {
-                    Toast.makeText(
-                        this@MainActivity,
-                        "No se pudo iniciar JARVIS",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
+                runJarvisAction(
+                    "com.vortex.jarvis.LISTEN_NOW"
+                )
             }
         }
 
