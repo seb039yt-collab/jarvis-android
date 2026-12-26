@@ -918,24 +918,40 @@ private var whatsappSender = ""
         params: android.os.Bundle?
     ) {}
 
-    override fun onStartCommand(
+    
+override fun onStartCommand(
     intent: Intent?,
     flags: Int,
     startId: Int
 ): Int {
 
-    if (intent?.action == "com.vortex.jarvis.TEXT_COMMAND") {
-        val message = intent.getStringExtra("message")
+    when (intent?.action) {
 
-        if (!message.isNullOrBlank()) {
+        "com.vortex.jarvis.TEXT_COMMAND" -> {
+            val message = intent.getStringExtra("message")
+
+            if (!message.isNullOrBlank()) {
+                handler.post {
+                    processUserCommand(message)
+                }
+            }
+        }
+
+        "com.vortex.jarvis.LISTEN_NOW" -> {
             handler.post {
-                processUserCommand(message)
+                recognizer?.cancel()
+                waitingForCommand = true
+
+                handler.postDelayed({
+                    speak("Te escucho.")
+                }, 300)
             }
         }
     }
 
     return START_STICKY
-    }
+}
+
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
