@@ -123,24 +123,48 @@ input.addEventListener("keydown", event => {
 
 if (isAndroid) {
 
+  let nativeListening = false;
+
   voiceButton.addEventListener("click", () => {
+
     try {
-      window.AndroidJarvis.listenNow();
 
-      voiceButton.textContent = "⏹️";
-      statusText.textContent = "ACTIVANDO ESCUCHA";
+      if (!nativeListening) {
 
-      addLine(
-        "SISTEMA",
-        "Solicitando activación del micrófono nativo..."
-      );
+        window.AndroidJarvis.listenNow();
+
+        nativeListening = true;
+        voiceButton.textContent = "⏹️";
+        statusText.textContent = "ACTIVANDO ESCUCHA";
+
+        addLine(
+          "SISTEMA",
+          "JARVIS está activando la escucha continua."
+        );
+
+      } else {
+
+        window.AndroidJarvis.stopJarvis();
+
+        nativeListening = false;
+        voiceButton.textContent = "🎙️";
+        statusText.textContent = "SISTEMA EN LÍNEA";
+
+        addLine(
+          "SISTEMA",
+          "Escucha de JARVIS detenida."
+        );
+      }
 
     } catch (error) {
+
       addLine(
         "SISTEMA",
-        "No se pudo activar el micrófono nativo."
+        "No se pudo controlar el micrófono nativo."
       );
+
     }
+
   });
 
 } else {
