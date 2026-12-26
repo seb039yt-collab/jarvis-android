@@ -108,10 +108,16 @@ class JarvisListeningService : Service(), RecognitionListener {
                 )
 
             @Suppress("DEPRECATION")
-            val remoteInput =
-                intent?.getParcelableExtra<AndroidRemoteInput>(
-                    "reply_remote_input"
-                )
+val remoteInput = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    intent?.getParcelableExtra(
+        "reply_remote_input",
+        android.app.RemoteInput::class.java
+    )?.let { AndroidRemoteInput.fromPlatform(it) }
+} else {
+    intent?.getParcelableExtra<android.app.RemoteInput>(
+        "reply_remote_input"
+    )?.let { AndroidRemoteInput.fromPlatform(it) }
+}
 
             recognizer?.cancel()
             waitingForCommand = false
