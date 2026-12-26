@@ -115,9 +115,19 @@ class JarvisListeningService : Service(), RecognitionListener {
     }
 
     override fun onCreate() {
-        super.onCreate()
+    super.onCreate()
 
-        broadcastJarvisState("STARTING")
+    if (
+        ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO
+        ) != PackageManager.PERMISSION_GRANTED
+    ) {
+        stopSelf()
+        return
+    }
+
+    broadcastJarvisState("STARTING")
         createNotificationChannel()
         startForeground(1, createNotification())
 
