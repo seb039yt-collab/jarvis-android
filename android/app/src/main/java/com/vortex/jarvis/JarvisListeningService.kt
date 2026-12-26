@@ -237,8 +237,26 @@ class JarvisListeningService : Service(), RecognitionListener {
 
     private fun openApp(label: String, packageName: String) {
         try {
-            val launchIntent = packageManager
-                .getLaunchIntentForPackage(packageName)
+            if (packageName == "com.whatsapp") {
+                val whatsappIntent = Intent(
+                    Intent.ACTION_VIEW,
+                    android.net.Uri.parse("whatsapp://send")
+                ).apply {
+                    setPackage(packageName)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+
+                try {
+                    startActivity(whatsappIntent)
+                    speak("Abriendo WhatsApp.")
+                    return
+                } catch (e: Exception) {
+                    // Intentar con el lanzador normal
+                }
+            }
+
+            val launchIntent =
+                packageManager.getLaunchIntentForPackage(packageName)
 
             if (launchIntent != null) {
                 launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
