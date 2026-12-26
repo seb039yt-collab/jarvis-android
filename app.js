@@ -7,6 +7,8 @@ const send = document.getElementById("sendButton");
 const voiceButton = document.getElementById("voiceButton");
 const statusText = document.getElementById("statusText");
 
+const isAndroid = !!window.AndroidJarvis;
+
 let waiting = false;
 let recognition = null;
 let listening = false;
@@ -23,6 +25,8 @@ function addLine(who, message) {
 }
 
 function speak(message) {
+  if (isAndroid) return;
+
   if (!("speechSynthesis" in window)) return;
 
   window.speechSynthesis.cancel();
@@ -47,11 +51,34 @@ async function handleSend() {
 
   addLine("TÚ", message);
   input.value = "";
+
   waiting = true;
   send.disabled = true;
 
   addLine("JARVIS", "Procesando solicitud...");
   const loadingLine = output.lastElementChild;
+
+  if (isAndroid) {
+    try {
+      window.AndroidJarvis.sendCommand(message);
+
+      loadingLine.lastChild.textContent =
+        " Comando enviado al núcleo de JARVIS.";
+
+      statusText.textContent = "PROCESANDO";
+
+    } catch (error) {
+      loadingLine.lastChild.textContent =
+        " No se pudo enviar el comando a Android.";
+
+    } finally {
+      waiting = false;
+      send.disabled = false;
+      input.focus();
+    }
+
+    return;
+  }
 
   try {
     const response = await fetch(API_URL, {
@@ -87,80 +114,115 @@ async function handleSend() {
 send.addEventListener("click", handleSend);
 
 input.addEventListener("keydown", event => {
-  if (event.key === "Enter") handleSend();
+  if (event.key === "Enter") {
+    handleSend();
+  }
 });
 
-// RECONOCIMIENTO DE VOZ
+// MICRÓFONO NATIVO DE ANDROID
 
-const SpeechRecognition =
-  window.SpeechRecognition ||
-  window.webkitSpeechRecognition;
-
-if (SpeechRecognition) {
-  recognition = new SpeechRecognition();
-
-  recognition.lang = "es-CO";
-  recognition.continuous = false;
-  recognition.interimResults = false;
-  recognition.maxAlternatives = 1;
-
-  recognition.onstart = () => {
-    listening = true;
-    voiceButton.textContent = "⏹️";
-    statusText.textContent = "ESCUCHANDO";
-    addLine("SISTEMA", "Te estoy escuchando...");
-  };
-
-  recognition.onresult = event => {
-    const transcript = event.results[0][0].transcript;
-    input.value = transcript;
-    addLine("SISTEMA", "Voz reconocida: " + transcript);
-    handleSend();
-  };
-
-  recognition.onerror = event => {
-    addLine("SISTEMA", "Error de voz: " + event.error);
-  };
-
-  recognition.onend = () => {
-    listening = false;
-    voiceButton.textContent = "🎙️";
-    statusText.textContent = "SISTEMA EN LÍNEA";
-  };
+if (isAndroid) {
 
   voiceButton.addEventListener("click", () => {
-    if (listening) {
-      recognition.stop();
-      return;
-    }
-
-    if (window.speechSynthesis) {
-      window.speechSynthesis.cancel();
-    }
-
     try {
-      recognition.start();
+      window.AndroidJarvis.listenNow();
+
+      voiceButton.textContent = "⏹️";
+      statusText.textContent = "ACTIVANDO ESCUCHA";
+
+      addLine(
+        "SISTEMA",
+        "Solicitando activación del micrófono nativo..."
+      );
+
     } catch (error) {
-      addLine("SISTEMA", "No se pudo iniciar el micrófono.");
+      addLine(
+        "SISTEMA",
+        "No se pudo activar el micrófono nativo."
+      );
     }
   });
 
 } else {
-  voiceButton.addEventListener("click", () => {
-    addLine(
-      "SISTEMA",
-      "Tu navegador no admite reconocimiento de voz. Prueba con Chrome."
-    );
-  });
+
+  // RECONOCIMIENTO DE VOZ PARA NAVEGADORES
+
+  const SpeechRecognition =
+    window.SpeechRecognition ||
+    window.webkitSpeechRecognition;
+
+  if (SpeechRecognition) {
+    recognition = new SpeechRecognition();
+
+    recognition.lang = "es-CO";
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    recognition.onstart = () => {
+      listening = true;
+      voiceButton.textContent = "⏹️";
+      statusText.textContent = "ESCUCHANDO";
+      addLine("SISTEMA", "Te estoy escuchando...");
+    };
+
+    recognition.onresult = event => {
+      const transcript = event.results[0][0].transcript;
+      input.value = transcript;
+
+      addLine("SISTEMA", "Voz reconocida: " + transcript);
+
+      handleSend();
+    };
+
+    recognition.onerror = event => {
+      addLine("SISTEMA", "Error de voz: " + event.error);
+    };
+
+    recognition.onend = () => {
+      listening = false;
+      voiceButton.textContent = "🎙️";
+      statusText.textContent = "SISTEMA EN LÍNEA";
+    };
+
+    voiceButton.addEventListener("click", () => {
+      if (listening) {
+        recognition.stop();
+        return;
+      }
+
+      if (window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+      }
+
+      try {
+        recognition.start();
+      } catch (error) {
+        addLine("SISTEMA", "No se pudo iniciar el micrófono.");
+      }
+    });
+
+  } else {
+    voiceButton.addEventListener("click", () => {
+      addLine(
+        "SISTEMA",
+        "Tu navegador no admite reconocimiento de voz."
+      );
+    });
+  }
 }
 
-// Tocar el micrófono mientras JARVIS habla detiene su voz.
+// DETENER VOZ DEL NAVEGADOR CON CLIC DERECHO
+
 voiceButton.addEventListener("contextmenu", event => {
   event.preventDefault();
-  if (window.speechSynthesis) {
+
+  if (!isAndroid && window.speechSynthesis) {
     window.speechSynthesis.cancel();
   }
 });
+
+// SERVICE WORKER
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
