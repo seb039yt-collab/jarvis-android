@@ -2,7 +2,7 @@ package com.vortex.jarvis
 
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import android.util.Log
+import android.util.Log 
 
 class WhatsAppNotificationListener : NotificationListenerService() {
 
