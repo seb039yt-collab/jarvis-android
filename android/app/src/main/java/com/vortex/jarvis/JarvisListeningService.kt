@@ -49,6 +49,7 @@ class JarvisListeningService : Service(), RecognitionListener {
     private var processing = false
     private var speaking = false
     private var receiverRegistered = false
+    private var serviceReady = false
 
     private enum class WhatsAppReplyState {
         ASK_REPLY,
