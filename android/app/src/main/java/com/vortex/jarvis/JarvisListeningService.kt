@@ -1521,7 +1521,7 @@ class JarvisListeningService : Service(), RecognitionListener {
 
     override fun onBind(intent: Intent?): IBinder? = null
 }
-package com.vortex.jarvis
+
 
 import android.Manifest
 import android.app.PendingIntent
