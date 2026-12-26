@@ -282,8 +282,12 @@ class JarvisListeningService : Service(), RecognitionListener {
     }
 
     override fun onError(error: Int) {
-        restartListening()
+    if (!speaking && !processing) {
+        broadcastJarvisState("LISTENING")
     }
+    restartListening()
+    }
+    
 
     override fun onReadyForSpeech(params: android.os.Bundle?) {}
     override fun onBeginningOfSpeech() {}
