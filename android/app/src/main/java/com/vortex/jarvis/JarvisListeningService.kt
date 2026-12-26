@@ -1,6 +1,8 @@
 
 package com.vortex.jarvis
 
+import android.Manifest
+import android.app.AlarmClock
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -9,10 +11,17 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.provider.ContactsContract
+import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -23,6 +32,7 @@ import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.Normalizer
 import java.util.Locale
 import kotlin.concurrent.thread
 
@@ -58,7 +68,6 @@ class JarvisListeningService : Service(), RecognitionListener {
         super.onCreate()
 
         broadcastJarvisState("STARTING")
-
         createNotificationChannel()
         startForeground(1, createNotification())
 
@@ -76,7 +85,6 @@ class JarvisListeningService : Service(), RecognitionListener {
 
         tts = TextToSpeech(this) { status ->
             ttsReady = status == TextToSpeech.SUCCESS
-
             if (ttsReady) {
                 tts?.language = Locale("es", "CO")
             }
@@ -90,6 +98,13 @@ class JarvisListeningService : Service(), RecognitionListener {
                 startListening()
             }, 1000)
         }
+    }
+
+    private fun normalize(text: String): String {
+        return Normalizer.normalize(
+            text.lowercase(Locale.ROOT),
+            Normalizer.Form.NFD
+        ).replace("\\p{Mn}+".toRegex(), "")
     }
 
     private fun broadcastJarvisState(state: String) {
@@ -144,7 +159,6 @@ class JarvisListeningService : Service(), RecognitionListener {
             }
 
             recognizer?.startListening(intent)
-
         } catch (e: Exception) {
             restartListening()
         }
@@ -153,7 +167,7 @@ class JarvisListeningService : Service(), RecognitionListener {
     private fun restartListening() {
         handler.postDelayed({
             startListening()
-        }, 1000)
+        }, 1200)
     }
 
     override fun onResults(results: android.os.Bundle?) {
@@ -193,68 +207,381 @@ class JarvisListeningService : Service(), RecognitionListener {
     }
 
     private fun processUserCommand(message: String) {
-        val command = message.lowercase(Locale.ROOT)
+        val command = normalize(message)
 
-        val wantsToOpen = listOf(
-            "abre", "abrir", "inicia", "iniciar",
-            "lanza", "lanzar", "ejecuta", "ejecutar"
-        ).any { command.contains(it) }
+        if (handlePhoneCommand(command)) return
 
-        if (!wantsToOpen) {
-            sendToJarvis(message)
-            return
+        sendToJarvis(message)
+    }
+
+    private fun handlePhoneCommand(command: String): Boolean {
+
+        // LINTERNА
+        if (command.contains("linterna") ||
+            command.contains("flash")) {
+
+            when {
+                command.contains("enciende") ||
+                command.contains("prende") ||
+                command.contains("activa") -> {
+                    setFlashlight(true)
+                    return true
+                }
+
+                command.contains("apaga") ||
+                command.contains("desactiva") -> {
+                    setFlashlight(false)
+                    return true
+                }
+            }
         }
 
-        when {
-            command.contains("youtube") -> {
-                openApp("YouTube", "com.google.android.youtube")
+        // VOLUMEN
+        if (command.contains("volumen") ||
+            command.contains("sonido")) {
+
+            val audio = getSystemService(Context.AUDIO_SERVICE)
+                    as AudioManager
+
+            when {
+                command.contains("sube") ||
+                command.contains("aumenta") ||
+                command.contains("mas volumen") -> {
+                    audio.adjustStreamVolume(
+                        AudioManager.STREAM_MUSIC,
+                        AudioManager.ADJUST_RAISE,
+                        AudioManager.FLAG_SHOW_UI
+                    )
+                    speak("Subiendo el volumen.")
+                    return true
+                }
+
+                command.contains("baja") ||
+                command.contains("disminuye") ||
+                command.contains("menos volumen") -> {
+                    audio.adjustStreamVolume(
+                        AudioManager.STREAM_MUSIC,
+                        AudioManager.ADJUST_LOWER,
+                        AudioManager.FLAG_SHOW_UI
+                    )
+                    speak("Bajando el volumen.")
+                    return true
+                }
+
+                command.contains("silencia") ||
+                command.contains("silencio") ||
+                command.contains("quita el sonido") -> {
+                    audio.setStreamVolume(
+                        AudioManager.STREAM_MUSIC,
+                        0,
+                        AudioManager.FLAG_SHOW_UI
+                    )
+                    speak("Sonido silenciado.")
+                    return true
+                }
+
+                command.contains("activa el sonido") ||
+                command.contains("quita el silencio") -> {
+                    audio.adjustStreamVolume(
+                        AudioManager.STREAM_MUSIC,
+                        AudioManager.ADJUST_UNMUTE,
+                        AudioManager.FLAG_SHOW_UI
+                    )
+                    speak("Sonido activado.")
+                    return true
+                }
+            }
+        }
+
+        // ALARMAS
+        if (command.contains("alarma") ||
+            command.contains("despertador")) {
+
+            val regex =
+                "(?:a las|para las|las)\\s*(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?"
+                    .toRegex()
+
+            val match = regex.find(command)
+
+            if (match == null) {
+                speak("Dígame la hora. Por ejemplo, pon una alarma a las siete treinta.")
+                return true
             }
 
-            command.contains("whatsapp") -> {
-                openApp("WhatsApp", "com.whatsapp")
+            var hour = match.groupValues[1].toIntOrNull() ?: -1
+            val minute = match.groupValues[2].toIntOrNull() ?: 0
+            val meridiem = match.groupValues[3]
+
+            if (hour !in 0..23 || minute !in 0..59) {
+                speak("Esa hora no es válida.")
+                return true
             }
 
-            command.contains("cámara") ||
-            command.contains("camara") -> {
-                try {
-                    val camera = Intent(
+            if (meridiem == "pm" && hour in 1..11) hour += 12
+            if (meridiem == "am" && hour == 12) hour = 0
+
+            try {
+                val alarmIntent = Intent(
+                    AlarmClock.ACTION_SET_ALARM
+                ).apply {
+                    putExtra(AlarmClock.EXTRA_HOUR, hour)
+                    putExtra(AlarmClock.EXTRA_MINUTES, minute)
+                    putExtra(
+                        AlarmClock.EXTRA_MESSAGE,
+                        "Alarma de JARVIS"
+                    )
+                    putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+
+                startActivity(alarmIntent)
+                speak("Abriendo el reloj para configurar la alarma.")
+            } catch (e: Exception) {
+                speak("No pude abrir la aplicación de reloj.")
+            }
+            return true
+        }
+
+        // AJUSTES
+        if (command.contains("abre ajustes") ||
+            command.contains("abre configuracion") ||
+            command.contains("abre configuraciones") ||
+            command.contains("abre los ajustes")) {
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_SETTINGS).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                )
+                speak("Abriendo los ajustes.")
+            } catch (e: Exception) {
+                speak("No pude abrir los ajustes.")
+            }
+            return true
+        }
+
+        // SPOTIFY
+        if (command.contains("spotify") &&
+            (command.contains("abre") ||
+             command.contains("abrir") ||
+             command.contains("inicia") ||
+             command.contains("pon"))) {
+            openApp("Spotify", "com.spotify.music")
+            return true
+        }
+
+        // YOUTUBE
+        if (command.contains("youtube") &&
+            (command.contains("abre") ||
+             command.contains("abrir") ||
+             command.contains("inicia"))) {
+            openApp("YouTube", "com.google.android.youtube")
+            return true
+        }
+
+        // WHATSAPP GENERAL
+        if (command.contains("whatsapp") &&
+            (command.contains("abre") ||
+             command.contains("abrir") ||
+             command.contains("inicia"))) {
+            openApp("WhatsApp", "com.whatsapp")
+            return true
+        }
+
+        // CÁMARA
+        if ((command.contains("camara") ||
+             command.contains("cámara")) &&
+            (command.contains("abre") ||
+             command.contains("abrir") ||
+             command.contains("inicia"))) {
+            try {
+                startActivity(
+                    Intent(
                         android.provider.MediaStore.ACTION_IMAGE_CAPTURE
                     ).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
+                )
+                speak("Abriendo la cámara.")
+            } catch (e: Exception) {
+                speak("No pude abrir la cámara.")
+            }
+            return true
+        }
 
-                    startActivity(camera)
-                    speak("Abriendo la cámara.")
+        // LLAMADAS Y CONTACTOS
+        val callMatch = Regex(
+            "^(?:jarvis\\s+)?(?:por favor\\s+)?(?:llama|llamar|llamame)\\s+a\\s+(.+)$"
+        ).find(command)
 
-                } catch (e: Exception) {
-                    speak("No pude abrir la cámara.")
-                }
+        if (callMatch != null) {
+            var contactName = callMatch.groupValues[1].trim()
+            val viaWhatsApp =
+                contactName.contains("por whatsapp") ||
+                contactName.contains("en whatsapp") ||
+                contactName.contains("via whatsapp")
+
+            contactName = contactName
+                .replace("por whatsapp", "")
+                .replace("en whatsapp", "")
+                .replace("via whatsapp", "")
+                .trim()
+
+            if (contactName.isBlank()) {
+                speak("¿A quién desea llamar?")
+                return true
             }
 
-            else -> sendToJarvis(message)
+            callContact(contactName, viaWhatsApp)
+            return true
+        }
+
+        return false
+    }
+
+    private fun setFlashlight(enabled: Boolean) {
+        if (ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.CAMERA
+            ) != PackageManager.PERMISSION_GRANTED) {
+            speak("Necesito permiso de cámara para controlar la linterna.")
+            return
+        }
+
+        try {
+            val cameraManager =
+                getSystemService(Context.CAMERA_SERVICE) as CameraManager
+
+            val cameraId = cameraManager.cameraIdList.firstOrNull { id ->
+                cameraManager.getCameraCharacteristics(id)
+                    .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            }
+
+            if (cameraId == null) {
+                speak("Este dispositivo no tiene una linterna disponible.")
+                return
+            }
+
+            cameraManager.setTorchMode(cameraId, enabled)
+
+            speak(
+                if (enabled) "Linterna encendida."
+                else "Linterna apagada."
+            )
+        } catch (e: SecurityException) {
+            speak("No tengo permiso para controlar la linterna.")
+        } catch (e: Exception) {
+            speak("No pude cambiar el estado de la linterna.")
+        }
+    }
+
+    private fun callContact(name: String, viaWhatsApp: Boolean) {
+        if (ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.READ_CONTACTS
+            ) != PackageManager.PERMISSION_GRANTED) {
+            speak("Necesito permiso para consultar tus contactos.")
+            return
+        }
+
+        val contact = findContact(name)
+
+        if (contact == null) {
+            speak("No encontré a $name en tus contactos.")
+            return
+        }
+
+        val number = contact.second
+
+        if (viaWhatsApp) {
+            val digits = number.filter { it.isDigit() }
+            val internationalNumber = when {
+                digits.startsWith("57") -> digits
+                digits.length == 10 -> "57$digits"
+                else -> digits
+            }
+
+            try {
+                val intent = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://wa.me/$internationalNumber")
+                ).apply {
+                    setPackage("com.whatsapp")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+
+                startActivity(intent)
+                speak(
+                    "Abriendo el chat de ${contact.first} en WhatsApp. Para iniciar la llamada, pulsa el botón de llamada en WhatsApp."
+                )
+            } catch (e: Exception) {
+                speak("No pude abrir WhatsApp. Comprueba que esté instalado.")
+            }
+            return
+        }
+
+        if (ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.CALL_PHONE
+            ) != PackageManager.PERMISSION_GRANTED) {
+            speak("Necesito permiso para realizar llamadas telefónicas.")
+            return
+        }
+
+        try {
+            val intent = Intent(
+                Intent.ACTION_CALL,
+                Uri.parse("tel:$number")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+
+            startActivity(intent)
+            speak("Llamando a ${contact.first}.")
+        } catch (e: SecurityException) {
+            speak("No tengo permiso para realizar esa llamada.")
+        } catch (e: Exception) {
+            speak("No pude iniciar la llamada.")
+        }
+    }
+
+    private fun findContact(name: String): Pair<String, String>? {
+        val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.Phone.NUMBER
+        )
+
+        return try {
+            contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                projection,
+                "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?",
+                arrayOf("%$name%"),
+                "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIndex = cursor.getColumnIndex(
+                        ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME
+                    )
+                    val numberIndex = cursor.getColumnIndex(
+                        ContactsContract.CommonDataKinds.Phone.NUMBER
+                    )
+
+                    if (nameIndex >= 0 && numberIndex >= 0) {
+                        Pair(
+                            cursor.getString(nameIndex),
+                            cursor.getString(numberIndex)
+                        )
+                    } else null
+                } else null
+            }
+        } catch (e: Exception) {
+            null
         }
     }
 
     private fun openApp(label: String, packageName: String) {
         try {
-            if (packageName == "com.whatsapp") {
-                val whatsappIntent = Intent(
-                    Intent.ACTION_VIEW,
-                    android.net.Uri.parse("whatsapp://send")
-                ).apply {
-                    setPackage(packageName)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-
-                try {
-                    startActivity(whatsappIntent)
-                    speak("Abriendo WhatsApp.")
-                    return
-                } catch (e: Exception) {
-                    // Intentar con el lanzador normal
-                }
-            }
-
             val launchIntent =
                 packageManager.getLaunchIntentForPackage(packageName)
 
@@ -265,13 +592,14 @@ class JarvisListeningService : Service(), RecognitionListener {
             } else {
                 speak("No encuentro la aplicación $label.")
             }
-
         } catch (e: Exception) {
             speak("No pude abrir $label.")
         }
     }
 
     private fun sendToJarvis(message: String) {
+        if (processing) return
+
         processing = true
         broadcastJarvisState("PROCESSING")
 
@@ -318,7 +646,6 @@ class JarvisListeningService : Service(), RecognitionListener {
                 }
 
                 connection.disconnect()
-
             } catch (e: Exception) {
                 reply = "Tengo problemas de conexión."
             }
