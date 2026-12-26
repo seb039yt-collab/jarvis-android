@@ -3,7 +3,10 @@ package com.vortex.jarvis
 
 import android.Manifest
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
@@ -12,6 +15,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 
 class MainActivity : Activity() {
 
@@ -24,6 +28,15 @@ class MainActivity : Activity() {
 
     private var pendingAction: String? = null
     private var pendingMessage: String? = null
+    private var receiverRegistered = false
+    private var pageLoaded = false
+
+    private val stateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val state = intent?.getStringExtra("state") ?: return
+            sendStateToWeb(state)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,6 +63,13 @@ class MainActivity : Activity() {
         )
 
         webView.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+
+                pageLoaded = true
+                sendStateToWeb(getSavedState())
+            }
+
             override fun shouldOverrideUrlLoading(
                 view: WebView?,
                 url: String?
@@ -67,6 +87,82 @@ class MainActivity : Activity() {
         }
 
         checkInitialPermissions()
+    }
+
+    override fun onResume() {
+        super.onResume()
+
+        registerStateReceiver()
+
+        if (::webView.isInitialized) {
+            webView.postDelayed({
+                sendStateToWeb(getSavedState())
+            }, 300)
+        }
+    }
+
+    override fun onPause() {
+        unregisterStateReceiver()
+        super.onPause()
+    }
+
+    private fun registerStateReceiver() {
+        if (receiverRegistered) return
+
+        val filter = IntentFilter(
+            "com.vortex.jarvis.JARVIS_STATE"
+        )
+
+        ContextCompat.registerReceiver(
+            this,
+            stateReceiver,
+            filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+
+        receiverRegistered = true
+    }
+
+    private fun unregisterStateReceiver() {
+        if (!receiverRegistered) return
+
+        try {
+            unregisterReceiver(stateReceiver)
+        } catch (_: Exception) {
+        }
+
+        receiverRegistered = false
+    }
+
+    private fun getSavedState(): String {
+        val enabled = getSharedPreferences(
+            "jarvis_settings",
+            MODE_PRIVATE
+        ).getBoolean("continuous_listening", false)
+
+        return if (enabled) "LISTENING" else "STOPPED"
+    }
+
+    private fun sendStateToWeb(state: String) {
+        if (!::webView.isInitialized || !pageLoaded) return
+
+        val safeState = when (state) {
+            "LISTENING",
+            "SPEAKING",
+            "PROCESSING",
+            "STARTING",
+            "STOPPED",
+            "ERROR" -> state
+
+            else -> "STOPPED"
+        }
+
+        runOnUiThread {
+            webView.evaluateJavascript(
+                "window.updateJarvisState && window.updateJarvisState('$safeState');",
+                null
+            )
+        }
     }
 
     private fun checkInitialPermissions() {
@@ -162,9 +258,7 @@ class MainActivity : Activity() {
         )
 
         if (requestCode == permissionRequestCode) {
-
             if (hasMicrophonePermission()) {
-
                 val action = pendingAction
                 val message = pendingMessage
 
@@ -174,7 +268,6 @@ class MainActivity : Activity() {
                 if (action != null) {
                     startJarvisService(action, message)
                 }
-
             } else {
                 pendingAction = null
                 pendingMessage = null
@@ -211,17 +304,12 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun startJarvis() {
-            runOnUiThread {
-                runJarvisAction(
-                    JarvisListeningService.ACTION_LISTEN_NOW
-                )
-            }
+            listenNow()
         }
 
         @JavascriptInterface
         fun stopJarvis() {
             runOnUiThread {
-                // Guardar que el usuario apagó JARVIS.
                 getSharedPreferences(
                     "jarvis_settings",
                     MODE_PRIVATE
@@ -229,14 +317,31 @@ class MainActivity : Activity() {
                     .putBoolean("continuous_listening", false)
                     .apply()
 
-                // Detener el servicio.
-                stopService(
-                    Intent(
-                        this@MainActivity,
-                        JarvisListeningService::class.java
+                val intent = Intent(
+                    this@MainActivity,
+                    JarvisListeningService::class.java
+                ).apply {
+                    action = JarvisListeningService.ACTION_STOP
+                }
+
+                try {
+                    startService(intent)
+                } catch (_: Exception) {
+                    stopService(
+                        Intent(
+                            this@MainActivity,
+                            JarvisListeningService::class.java
+                        )
                     )
-                )
+                }
+
+                sendStateToWeb("STOPPED")
             }
+        }
+
+        @JavascriptInterface
+        fun getListeningState(): String {
+            return getSavedState()
         }
     }
 
@@ -255,7 +360,12 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        webView.destroy()
+        unregisterStateReceiver()
+
+        if (::webView.isInitialized) {
+            webView.destroy()
+        }
+
         super.onDestroy()
     }
 }
