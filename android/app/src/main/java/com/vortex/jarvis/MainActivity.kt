@@ -1,4 +1,3 @@
-
 package com.vortex.jarvis
 
 import android.Manifest
