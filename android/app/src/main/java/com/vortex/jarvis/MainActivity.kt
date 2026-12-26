@@ -194,7 +194,7 @@ class MainActivity : Activity() {
         fun sendCommand(message: String) {
             runOnUiThread {
                 runJarvisAction(
-                    "com.vortex.jarvis.TEXT_COMMAND",
+                    JarvisListeningService.ACTION_TEXT_COMMAND,
                     message
                 )
             }
@@ -204,7 +204,7 @@ class MainActivity : Activity() {
         fun listenNow() {
             runOnUiThread {
                 runJarvisAction(
-                    "com.vortex.jarvis.LISTEN_NOW"
+                    JarvisListeningService.ACTION_LISTEN_NOW
                 )
             }
         }
@@ -213,7 +213,7 @@ class MainActivity : Activity() {
         fun startJarvis() {
             runOnUiThread {
                 runJarvisAction(
-                    "com.vortex.jarvis.LISTEN_NOW"
+                    JarvisListeningService.ACTION_LISTEN_NOW
                 )
             }
         }
@@ -221,6 +221,15 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun stopJarvis() {
             runOnUiThread {
+                // Guardar que el usuario apagó JARVIS.
+                getSharedPreferences(
+                    "jarvis_settings",
+                    MODE_PRIVATE
+                ).edit()
+                    .putBoolean("continuous_listening", false)
+                    .apply()
+
+                // Detener el servicio.
                 stopService(
                     Intent(
                         this@MainActivity,
