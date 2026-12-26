@@ -905,14 +905,16 @@ class JarvisListeningService : Service(), RecognitionListener {
             }
 
             ACTION_LISTEN_NOW -> {
-                listeningEnabled = true
-                listeningPrefs.edit()
-                    .putBoolean("continuous_listening", true)
-                    .apply()
+    listeningEnabled = true
+    waitingForCommand = true
 
-                if (serviceReady) {
-                    startListening()
-                }
+    listeningPrefs.edit()
+        .putBoolean("continuous_listening", true)
+        .apply()
+
+    if (serviceReady) {
+        startListening()
+    }
             }
 
             ACTION_STOP -> {
