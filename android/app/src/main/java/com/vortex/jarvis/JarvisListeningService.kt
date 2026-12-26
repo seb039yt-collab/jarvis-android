@@ -30,6 +30,7 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.NotificationCompat
+import androidx.core.app.RemoteInput as AndroidRemoteInput
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -41,14 +42,9 @@ import kotlin.concurrent.thread
 class JarvisListeningService : Service(), RecognitionListener {
 
     companion object {
-        const val ACTION_TEXT_COMMAND =
-            "com.vortex.jarvis.TEXT_COMMAND"
-
-        const val ACTION_LISTEN_NOW =
-            "com.vortex.jarvis.LISTEN_NOW"
-
-        const val ACTION_STOP =
-            "com.vortex.jarvis.STOP"
+        const val ACTION_TEXT_COMMAND = "com.vortex.jarvis.TEXT_COMMAND"
+        const val ACTION_LISTEN_NOW = "com.vortex.jarvis.LISTEN_NOW"
+        const val ACTION_STOP = "com.vortex.jarvis.STOP"
     }
 
     private var recognizer: SpeechRecognizer? = null
@@ -96,7 +92,6 @@ class JarvisListeningService : Service(), RecognitionListener {
     }
 
     private val whatsappReceiver = object : BroadcastReceiver() {
-
         override fun onReceive(context: Context?, intent: Intent?) {
 
             val sender =
@@ -128,17 +123,13 @@ class JarvisListeningService : Service(), RecognitionListener {
             whatsappDraft = ""
 
             if (replyIntent != null && remoteInput != null) {
-
-                whatsappReplyState =
-                    WhatsAppReplyState.ASK_REPLY
+                whatsappReplyState = WhatsAppReplyState.ASK_REPLY
 
                 speak(
                     "Señor, tiene un mensaje de $sender. " +
                     "Dice: $message. ¿Desea responder?"
                 )
-
             } else {
-
                 whatsappReplyState = null
 
                 speak(
@@ -188,11 +179,9 @@ class JarvisListeningService : Service(), RecognitionListener {
         receiverRegistered = true
 
         tts = TextToSpeech(this) { status ->
-
             ttsReady = status == TextToSpeech.SUCCESS
 
             if (ttsReady) {
-
                 tts?.language = Locale("es", "CO")
 
                 val waitingMessage = pendingSpeech
@@ -205,12 +194,10 @@ class JarvisListeningService : Service(), RecognitionListener {
         }
 
         if (SpeechRecognizer.isRecognitionAvailable(this)) {
-
             recognizer =
                 SpeechRecognizer.createSpeechRecognizer(this)
 
             recognizer?.setRecognitionListener(this)
-
         } else {
             broadcastJarvisState("ERROR")
         }
@@ -221,22 +208,28 @@ class JarvisListeningService : Service(), RecognitionListener {
         )
 
         if (listeningEnabled && recognizer != null) {
-
             handler.postDelayed({
                 startListening()
             }, 1000)
         }
     }
 
+    // =====================================================
+    // NORMALIZACIÓN DEL TEXTO
+    // =====================================================
+
     private fun normalize(text: String): String {
         return Normalizer.normalize(
             text.lowercase(Locale.ROOT),
             Normalizer.Form.NFD
-        ).replace("\\p{Mn}+".toRegex(), "")
+        )
+            .replace("\\p{Mn}+".toRegex(), "")
+            .replace(Regex("[¿?¡!,.;:]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
     }
 
     private fun broadcastJarvisState(state: String) {
-
         val intent = Intent(
             "com.vortex.jarvis.JARVIS_STATE"
         ).apply {
@@ -247,10 +240,12 @@ class JarvisListeningService : Service(), RecognitionListener {
         sendBroadcast(intent)
     }
 
+    // =====================================================
+    // NOTIFICACIÓN
+    // =====================================================
+
     private fun createNotificationChannel() {
-
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-
             val channel = NotificationChannel(
                 "jarvis_listening",
                 "JARVIS - Escucha activa",
@@ -263,7 +258,6 @@ class JarvisListeningService : Service(), RecognitionListener {
     }
 
     private fun createNotification(): Notification {
-
         return NotificationCompat.Builder(
             this,
             "jarvis_listening"
@@ -275,8 +269,11 @@ class JarvisListeningService : Service(), RecognitionListener {
             .build()
     }
 
-    private fun startListening() {
+    // =====================================================
+    // ESCUCHA CONTINUA
+    // =====================================================
 
+    private fun startListening() {
         if (!serviceReady || !listeningEnabled) return
         if (processing || speaking || recognizer == null) return
 
@@ -291,11 +288,9 @@ class JarvisListeningService : Service(), RecognitionListener {
         }
 
         try {
-
-            val intent = Intent(
+            val speechIntent = Intent(
                 RecognizerIntent.ACTION_RECOGNIZE_SPEECH
             ).apply {
-
                 putExtra(
                     RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                     RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
@@ -310,9 +305,14 @@ class JarvisListeningService : Service(), RecognitionListener {
                     RecognizerIntent.EXTRA_PARTIAL_RESULTS,
                     false
                 )
+
+                putExtra(
+                    RecognizerIntent.EXTRA_MAX_RESULTS,
+                    3
+                )
             }
 
-            recognizer?.startListening(intent)
+            recognizer?.startListening(speechIntent)
 
         } catch (e: Exception) {
             restartListening()
@@ -320,7 +320,6 @@ class JarvisListeningService : Service(), RecognitionListener {
     }
 
     private fun restartListening() {
-
         if (!serviceReady || !listeningEnabled) return
 
         handler.removeCallbacks(listeningRestartRunnable)
@@ -331,60 +330,62 @@ class JarvisListeningService : Service(), RecognitionListener {
         )
     }
 
+    // =====================================================
+    // RESULTADOS DEL RECONOCIMIENTO
+    // =====================================================
+
     override fun onResults(results: Bundle?) {
 
         val matches = results?.getStringArrayList(
             SpeechRecognizer.RESULTS_RECOGNITION
         )
 
-        val spokenText = matches?.firstOrNull()
-            ?.trim()
-            ?.lowercase(Locale.ROOT)
-            .orEmpty()
+        val spokenText = normalize(
+            matches?.firstOrNull().orEmpty()
+        )
 
         if (spokenText.isEmpty()) {
             restartListening()
             return
         }
 
+        // RESPUESTAS DE WHATSAPP
+
         when (whatsappReplyState) {
 
             WhatsAppReplyState.ASK_REPLY -> {
-
-                if (
-                    spokenText.contains("sí") ||
+                when {
                     spokenText.contains("si") ||
                     spokenText.contains("claro") ||
-                    spokenText.contains("responder")
-                ) {
+                    spokenText.contains("responder") -> {
 
-                    whatsappReplyState =
-                        WhatsAppReplyState.CAPTURE_REPLY
+                        whatsappReplyState =
+                            WhatsAppReplyState.CAPTURE_REPLY
 
-                    speak(
-                        "¿Qué desea responderle a $whatsappSender?"
-                    )
+                        speak(
+                            "¿Qué desea responderle a $whatsappSender?"
+                        )
+                    }
 
-                } else if (
                     spokenText.contains("no") ||
-                    spokenText.contains("cancelar")
-                ) {
+                    spokenText.contains("cancelar") -> {
 
-                    whatsappReplyState = null
-                    pendingReplyIntent = null
-                    pendingRemoteInput = null
+                        whatsappReplyState = null
+                        pendingReplyIntent = null
+                        pendingRemoteInput = null
 
-                    speak("De acuerdo, señor.")
+                        speak("De acuerdo, señor.")
+                    }
 
-                } else {
-                    speak("No entendí. ¿Desea responder?")
+                    else -> {
+                        speak("No entendí. ¿Desea responder?")
+                    }
                 }
 
                 return
             }
 
             WhatsAppReplyState.CAPTURE_REPLY -> {
-
                 whatsappDraft = spokenText
 
                 whatsappReplyState =
@@ -398,54 +399,56 @@ class JarvisListeningService : Service(), RecognitionListener {
             }
 
             WhatsAppReplyState.CONFIRM_REPLY -> {
-
-                if (
-                    spokenText.contains("sí") ||
+                when {
                     spokenText.contains("si") ||
-                    spokenText.contains("envíala") ||
-                    spokenText.contains("enviala")
-                ) {
+                    spokenText.contains("enviala") ||
+                    spokenText.contains("enviar") -> {
+                        sendWhatsAppReply()
+                    }
 
-                    sendWhatsAppReply()
-
-                } else if (
                     spokenText.contains("no") ||
-                    spokenText.contains("cancelar")
-                ) {
+                    spokenText.contains("cancelar") -> {
 
-                    whatsappReplyState = null
-                    pendingReplyIntent = null
-                    pendingRemoteInput = null
-                    whatsappDraft = ""
+                        whatsappReplyState = null
+                        pendingReplyIntent = null
+                        pendingRemoteInput = null
+                        whatsappDraft = ""
 
-                    speak("Respuesta cancelada, señor.")
+                        speak("Respuesta cancelada, señor.")
+                    }
 
-                } else {
-                    speak("No entendí. ¿Desea que la envíe?")
+                    else -> {
+                        speak("No entendí. ¿Desea que la envíe?")
+                    }
                 }
 
                 return
             }
 
             null -> {
-                // Continúa con el reconocimiento habitual.
+                // Continúa con los comandos habituales.
             }
         }
 
+        // DETECTAR LA PALABRA DE ACTIVACIÓN
+
         if (!waitingForCommand) {
 
-            if (spokenText.contains("jarvis")) {
+            if (
+                spokenText == "jarvis" ||
+                spokenText.startsWith("jarvis ")
+            ) {
 
                 val command = spokenText
-                    .substringAfter("jarvis")
+                    .replaceFirst(
+                        Regex("^jarvis\\s*"),
+                        ""
+                    )
                     .trim()
 
                 if (command.isNotEmpty()) {
-
                     processUserCommand(command)
-
                 } else {
-
                     waitingForCommand = true
                     speak("Te escucho.")
                 }
@@ -455,7 +458,6 @@ class JarvisListeningService : Service(), RecognitionListener {
             }
 
         } else {
-
             waitingForCommand = false
             processUserCommand(spokenText)
         }
@@ -472,7 +474,6 @@ class JarvisListeningService : Service(), RecognitionListener {
         val message = whatsappDraft.trim()
 
         if (pendingIntent == null || remoteInput == null) {
-
             whatsappReplyState = null
 
             speak(
@@ -483,7 +484,6 @@ class JarvisListeningService : Service(), RecognitionListener {
         }
 
         if (message.isBlank()) {
-
             speak(
                 "La respuesta está vacía. Dígame qué desea enviar."
             )
@@ -495,7 +495,6 @@ class JarvisListeningService : Service(), RecognitionListener {
         }
 
         try {
-
             val fillInIntent = Intent()
 
             val results = Bundle().apply {
@@ -505,17 +504,16 @@ class JarvisListeningService : Service(), RecognitionListener {
                 )
             }
 
-            RemoteInput.addResultsToIntent(
+            AndroidRemoteInput.addResultsToIntent(
                 arrayOf(remoteInput),
                 fillInIntent,
                 results
             )
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-
-                RemoteInput.setResultsSource(
+                AndroidRemoteInput.setResultsSource(
                     fillInIntent,
-                    RemoteInput.SOURCE_FREE_FORM_INPUT
+                    AndroidRemoteInput.SOURCE_FREE_FORM_INPUT
                 )
             }
 
@@ -536,34 +534,32 @@ class JarvisListeningService : Service(), RecognitionListener {
             )
 
         } catch (e: PendingIntent.CanceledException) {
-
             whatsappReplyState = null
             pendingReplyIntent = null
             pendingRemoteInput = null
 
-            speak(
-                "WhatsApp canceló la acción de respuesta."
-            )
+            speak("WhatsApp canceló la acción de respuesta.")
 
         } catch (e: Exception) {
-
             whatsappReplyState = null
             pendingReplyIntent = null
             pendingRemoteInput = null
 
-            speak(
-                "No pude ejecutar la respuesta de WhatsApp."
-            )
+            speak("No pude ejecutar la respuesta de WhatsApp.")
         }
     }
 
     // =====================================================
-    // COMANDOS
+    // PROCESAMIENTO DE COMANDOS
     // =====================================================
 
     private fun processUserCommand(message: String) {
-
         val command = normalize(message)
+
+        if (command.isBlank()) {
+            restartListening()
+            return
+        }
 
         if (handlePhoneCommand(command)) return
 
@@ -578,20 +574,16 @@ class JarvisListeningService : Service(), RecognitionListener {
             command.contains("linterna") ||
             command.contains("flash")
         ) {
-
             when {
-
                 command.contains("enciende") ||
                 command.contains("prende") ||
                 command.contains("activa") -> {
-
                     setFlashlight(true)
                     return true
                 }
 
                 command.contains("apaga") ||
                 command.contains("desactiva") -> {
-
                     setFlashlight(false)
                     return true
                 }
@@ -604,13 +596,11 @@ class JarvisListeningService : Service(), RecognitionListener {
             command.contains("volumen") ||
             command.contains("sonido")
         ) {
-
             val audio = getSystemService(
                 Context.AUDIO_SERVICE
             ) as AudioManager
 
             when {
-
                 command.contains("sube") ||
                 command.contains("aumenta") ||
                 command.contains("mas volumen") -> {
@@ -674,7 +664,6 @@ class JarvisListeningService : Service(), RecognitionListener {
             command.contains("alarma") ||
             command.contains("despertador")
         ) {
-
             val regex =
                 "(?:a las|para las|las)\\s*(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?"
                     .toRegex()
@@ -682,7 +671,6 @@ class JarvisListeningService : Service(), RecognitionListener {
             val match = regex.find(command)
 
             if (match == null) {
-
                 speak(
                     "Dígame la hora. Por ejemplo, " +
                     "pon una alarma a las siete treinta."
@@ -700,7 +688,6 @@ class JarvisListeningService : Service(), RecognitionListener {
             val meridiem = match.groupValues[3]
 
             if (hour !in 0..23 || minute !in 0..59) {
-
                 speak("Esa hora no es válida.")
                 return true
             }
@@ -714,11 +701,9 @@ class JarvisListeningService : Service(), RecognitionListener {
             }
 
             try {
-
                 val alarmIntent = Intent(
                     "android.intent.action.SET_ALARM"
                 ).apply {
-
                     putExtra(
                         "android.intent.extra.alarm.HOUR",
                         hour
@@ -739,9 +724,7 @@ class JarvisListeningService : Service(), RecognitionListener {
                         false
                     )
 
-                    addFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK
-                    )
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
 
                 startActivity(alarmIntent)
@@ -751,7 +734,6 @@ class JarvisListeningService : Service(), RecognitionListener {
                 )
 
             } catch (e: Exception) {
-
                 speak("No pude abrir la aplicación de reloj.")
             }
 
@@ -764,84 +746,105 @@ class JarvisListeningService : Service(), RecognitionListener {
             command.contains("abre ajustes") ||
             command.contains("abre configuracion") ||
             command.contains("abre configuraciones") ||
-            command.contains("abre los ajustes")
+            command.contains("abre los ajustes") ||
+            command.contains("abrir ajustes")
         ) {
-
             try {
-
                 startActivity(
                     Intent(Settings.ACTION_SETTINGS).apply {
-                        addFlags(
-                            Intent.FLAG_ACTIVITY_NEW_TASK
-                        )
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                 )
 
                 speak("Abriendo los ajustes.")
 
             } catch (e: Exception) {
-
                 speak("No pude abrir los ajustes.")
             }
 
             return true
         }
 
+        // APLICACIONES: RECONOCIMIENTO AMPLIADO
+
+        val launchWords = listOf(
+            "abre",
+            "abrir",
+            "abreme",
+            "inicia",
+            "iniciar",
+            "ejecuta",
+            "ejecutar",
+            "lanza",
+            "abrir la aplicacion",
+            "abre la aplicacion",
+            "quiero abrir",
+            "pon",
+            "reproduce",
+            "entra a",
+            "entra en",
+            "ve a"
+        )
+
+        fun isLaunchRequest(
+            aliases: List<String>
+        ): Boolean {
+            val appMentioned = aliases.any { alias ->
+                command.contains(alias)
+            }
+
+            if (!appMentioned) return false
+
+            val hasLaunchWord = launchWords.any { word ->
+                command.contains(word)
+            }
+
+            val onlyAppName = aliases.any { alias ->
+                command == alias
+            }
+
+            return hasLaunchWord || onlyAppName
+        }
+
         // SPOTIFY
 
         if (
-            command.contains("spotify") &&
-            (
-                command.contains("abre") ||
-                command.contains("abrir") ||
-                command.contains("inicia") ||
-                command.contains("pon")
+            isLaunchRequest(
+                listOf("spotify", "spoty", "espotify")
             )
         ) {
-
-            openApp(
-                "Spotify",
-                "com.spotify.music"
-            )
-
+            openApp("Spotify", "com.spotify.music")
             return true
         }
 
         // YOUTUBE
 
         if (
-            command.contains("youtube") &&
-            (
-                command.contains("abre") ||
-                command.contains("abrir") ||
-                command.contains("inicia")
+            isLaunchRequest(
+                listOf("youtube", "you tube", "yutub", "yu tu")
             )
         ) {
-
-            openApp(
-                "YouTube",
-                "com.google.android.youtube"
-            )
-
+            openApp("YouTube", "com.google.android.youtube")
             return true
         }
 
         // WHATSAPP
 
         if (
-            command.contains("whatsapp") &&
-            (
-                command.contains("abre") ||
-                command.contains("abrir") ||
-                command.contains("inicia")
+            isLaunchRequest(
+                listOf(
+                    "whatsapp",
+                    "what sapp",
+                    "what's app",
+                    "wasap",
+                    "guasap",
+                    "guasapp",
+                    "watsap",
+                    "watsapp"
+                )
             )
         ) {
-
-            openApp(
-                "WhatsApp",
-                "com.whatsapp"
-            )
-
+            openApp("WhatsApp", "com.whatsapp")
             return true
         }
 
@@ -852,26 +855,22 @@ class JarvisListeningService : Service(), RecognitionListener {
             (
                 command.contains("abre") ||
                 command.contains("abrir") ||
-                command.contains("inicia")
+                command.contains("inicia") ||
+                command.contains("abreme")
             )
         ) {
-
             try {
-
                 startActivity(
                     Intent(
                         android.provider.MediaStore.ACTION_IMAGE_CAPTURE
                     ).apply {
-                        addFlags(
-                            Intent.FLAG_ACTIVITY_NEW_TASK
-                        )
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                 )
 
                 speak("Abriendo la cámara.")
 
             } catch (e: Exception) {
-
                 speak("No pude abrir la cámara.")
             }
 
@@ -880,28 +879,38 @@ class JarvisListeningService : Service(), RecognitionListener {
 
         // LLAMADAS Y CONTACTOS
 
-        val callMatch = Regex(
-            "^(?:jarvis\\s+)?(?:por favor\\s+)?(?:llama|llamar|llamame)\\s+a\\s+(.+)$"
-        ).find(command)
+        val callRegex = Regex(
+            "^(?:por favor\\s+)?(?:" +
+                "quiero llamar a\\s+|" +
+                "puedes llamar a\\s+|" +
+                "haz una llamada a\\s+|" +
+                "hazme una llamada a\\s+|" +
+                "llama(?:me)?\\s+(?:a\\s+)?|" +
+                "llamar\\s+(?:a\\s+)?|" +
+                "marca\\s+(?:a\\s+)?" +
+                ")(.+)$"
+        )
+
+        val callMatch = callRegex.find(command)
 
         if (callMatch != null) {
-
             var contactName =
                 callMatch.groupValues[1].trim()
 
             val viaWhatsApp =
                 contactName.contains("por whatsapp") ||
                 contactName.contains("en whatsapp") ||
-                contactName.contains("via whatsapp")
+                contactName.contains("via whatsapp") ||
+                contactName.contains("por wasap")
 
             contactName = contactName
                 .replace("por whatsapp", "")
                 .replace("en whatsapp", "")
                 .replace("via whatsapp", "")
+                .replace("por wasap", "")
                 .trim()
 
             if (contactName.isBlank()) {
-
                 speak("¿A quién desea llamar?")
                 return true
             }
@@ -929,7 +938,6 @@ class JarvisListeningService : Service(), RecognitionListener {
                 Manifest.permission.CAMERA
             ) != PackageManager.PERMISSION_GRANTED
         ) {
-
             speak(
                 "Necesito permiso de cámara para controlar la linterna."
             )
@@ -938,14 +946,12 @@ class JarvisListeningService : Service(), RecognitionListener {
         }
 
         try {
-
             val cameraManager =
                 getSystemService(Context.CAMERA_SERVICE)
                     as CameraManager
 
             val cameraId =
                 cameraManager.cameraIdList.firstOrNull { id ->
-
                     cameraManager.getCameraCharacteristics(id)
                         .get(
                             CameraCharacteristics.FLASH_INFO_AVAILABLE
@@ -953,7 +959,6 @@ class JarvisListeningService : Service(), RecognitionListener {
                 }
 
             if (cameraId == null) {
-
                 speak(
                     "Este dispositivo no tiene una linterna disponible."
                 )
@@ -975,13 +980,10 @@ class JarvisListeningService : Service(), RecognitionListener {
             )
 
         } catch (e: SecurityException) {
-
             speak(
                 "No tengo permiso para controlar la linterna."
             )
-
         } catch (e: Exception) {
-
             speak(
                 "No pude cambiar el estado de la linterna."
             )
@@ -1003,7 +1005,6 @@ class JarvisListeningService : Service(), RecognitionListener {
                 Manifest.permission.READ_CONTACTS
             ) != PackageManager.PERMISSION_GRANTED
         ) {
-
             speak(
                 "Necesito permiso para consultar tus contactos."
             )
@@ -1014,7 +1015,6 @@ class JarvisListeningService : Service(), RecognitionListener {
         val contact = findContact(name)
 
         if (contact == null) {
-
             speak(
                 "No encontré a $name en tus contactos."
             )
@@ -1025,45 +1025,33 @@ class JarvisListeningService : Service(), RecognitionListener {
         val number = contact.second
 
         if (viaWhatsApp) {
-
             val digits = number.filter {
                 it.isDigit()
             }
 
             val internationalNumber = when {
-
                 digits.startsWith("57") -> digits
-
                 digits.length == 10 -> "57$digits"
-
                 else -> digits
             }
 
             try {
-
                 val intent = Intent(
                     Intent.ACTION_VIEW,
-                    Uri.parse(
-                        "https://wa.me/$internationalNumber"
-                    )
+                    Uri.parse("https://wa.me/$internationalNumber")
                 ).apply {
-
                     setPackage("com.whatsapp")
-
-                    addFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK
-                    )
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
 
                 startActivity(intent)
 
                 speak(
                     "Abriendo el chat de ${contact.first} en WhatsApp. " +
-                    "Para iniciar la llamada, pulsa el botón de llamada en WhatsApp."
+                    "Para iniciar la llamada, pulsa el botón de llamada."
                 )
 
             } catch (e: Exception) {
-
                 speak(
                     "No pude abrir WhatsApp. Comprueba que esté instalado."
                 )
@@ -1078,7 +1066,6 @@ class JarvisListeningService : Service(), RecognitionListener {
                 Manifest.permission.CALL_PHONE
             ) != PackageManager.PERMISSION_GRANTED
         ) {
-
             speak(
                 "Necesito permiso para realizar llamadas telefónicas."
             )
@@ -1087,34 +1074,23 @@ class JarvisListeningService : Service(), RecognitionListener {
         }
 
         try {
-
             val intent = Intent(
                 Intent.ACTION_CALL,
                 Uri.parse("tel:$number")
             ).apply {
-
-                addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK
-                )
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
 
             startActivity(intent)
 
-            speak(
-                "Llamando a ${contact.first}."
-            )
+            speak("Llamando a ${contact.first}.")
 
         } catch (e: SecurityException) {
-
             speak(
                 "No tengo permiso para realizar esa llamada."
             )
-
         } catch (e: Exception) {
-
-            speak(
-                "No pude iniciar la llamada."
-            )
+            speak("No pude iniciar la llamada.")
         }
     }
 
@@ -1128,7 +1104,6 @@ class JarvisListeningService : Service(), RecognitionListener {
         )
 
         return try {
-
             contentResolver.query(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                 projection,
@@ -1138,7 +1113,6 @@ class JarvisListeningService : Service(), RecognitionListener {
             )?.use { cursor ->
 
                 if (cursor.moveToFirst()) {
-
                     val nameIndex =
                         cursor.getColumnIndex(
                             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME
@@ -1153,21 +1127,17 @@ class JarvisListeningService : Service(), RecognitionListener {
                         nameIndex >= 0 &&
                         numberIndex >= 0
                     ) {
-
                         Pair(
                             cursor.getString(nameIndex),
                             cursor.getString(numberIndex)
                         )
-
                     } else {
                         null
                     }
-
                 } else {
                     null
                 }
             }
-
         } catch (e: Exception) {
             null
         }
@@ -1181,41 +1151,81 @@ class JarvisListeningService : Service(), RecognitionListener {
         label: String,
         packageName: String
     ) {
-
         try {
-
             val launchIntent =
-                packageManager.getLaunchIntentForPackage(
-                    packageName
-                )
+                packageManager.getLaunchIntentForPackage(packageName)
 
-            if (launchIntent != null) {
-
-                launchIntent.addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK
-                )
-
-                startActivity(launchIntent)
-
-                speak("Abriendo $label.")
-
-            } else {
-
-                speak(
-                    "No encuentro la aplicación $label."
-                )
+            if (launchIntent == null) {
+                speak("No encuentro la aplicación $label.")
+                return
             }
 
-        } catch (e: Exception) {
-
-            speak(
-                "No pude abrir $label."
+            launchIntent.addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK
             )
+
+            startActivity(launchIntent)
+
+            speak("Abriendo $label.")
+
+        } catch (e: Exception) {
+            speak(
+                "Android no me permitió abrir $label directamente. " +
+                "Puede que necesite que abras la aplicación desde la notificación."
+            )
+
+            showOpenAppNotification(label, packageName)
+        }
+    }
+
+    private fun showOpenAppNotification(
+        label: String,
+        packageName: String
+    ) {
+        try {
+            val launchIntent =
+                packageManager.getLaunchIntentForPackage(packageName)
+                    ?: return
+
+            launchIntent.addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK
+            )
+
+            val pendingIntent = PendingIntent.getActivity(
+                this,
+                packageName.hashCode(),
+                launchIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or
+                    PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val notification = NotificationCompat.Builder(
+                this,
+                "jarvis_listening"
+            )
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setContentTitle("JARVIS")
+                .setContentText("Pulsa aquí para abrir $label")
+                .setContentIntent(pendingIntent)
+                .setAutoCancel(true)
+                .build()
+
+            val manager =
+                getSystemService(Context.NOTIFICATION_SERVICE)
+                    as NotificationManager
+
+            manager.notify(
+                packageName.hashCode(),
+                notification
+            )
+
+        } catch (_: Exception) {
+            // Android puede impedir mostrar o abrir la actividad.
         }
     }
 
     // =====================================================
-    // CONEXIÓN CON GEMINI / API
+    // CONEXIÓN CON LA IA
     // =====================================================
 
     private fun sendToJarvis(message: String) {
@@ -1226,19 +1236,16 @@ class JarvisListeningService : Service(), RecognitionListener {
         broadcastJarvisState("PROCESSING")
 
         thread {
-
             var reply =
                 "No pude conectarme con mi sistema."
 
             var connection: HttpURLConnection? = null
 
             try {
-
                 connection = URL(apiUrl)
                     .openConnection() as HttpURLConnection
 
                 connection.requestMethod = "POST"
-
                 connection.connectTimeout = 15000
                 connection.readTimeout = 30000
                 connection.doOutput = true
@@ -1263,11 +1270,8 @@ class JarvisListeningService : Service(), RecognitionListener {
 
                 val stream =
                     if (responseCode in 200..299) {
-
                         connection.inputStream
-
                     } else {
-
                         connection.errorStream
                             ?: throw Exception(
                                 "Respuesta HTTP $responseCode"
@@ -1280,23 +1284,17 @@ class JarvisListeningService : Service(), RecognitionListener {
                     }
 
                 if (responseCode in 200..299) {
-
                     reply = JSONObject(response)
                         .optString("reply", reply)
                 }
 
             } catch (e: Exception) {
-
-                reply =
-                    "Tengo problemas de conexión."
-
+                reply = "Tengo problemas de conexión."
             } finally {
-
                 connection?.disconnect()
             }
 
             handler.post {
-
                 processing = false
                 speak(reply)
             }
@@ -1304,13 +1302,12 @@ class JarvisListeningService : Service(), RecognitionListener {
     }
 
     // =====================================================
-    // VOZ
+    // RESPUESTA POR VOZ
     // =====================================================
 
     private fun speak(message: String) {
 
         if (!ttsReady) {
-
             pendingSpeech = message
             return
         }
@@ -1321,44 +1318,32 @@ class JarvisListeningService : Service(), RecognitionListener {
         tts?.setOnUtteranceProgressListener(
             object : UtteranceProgressListener() {
 
-                override fun onStart(
-                    utteranceId: String?
-                ) {}
+                override fun onStart(utteranceId: String?) {}
 
-                override fun onDone(
-                    utteranceId: String?
-                ) {
-
+                override fun onDone(utteranceId: String?) {
                     handler.post {
-
                         speaking = false
 
                         if (
                             !processing &&
                             listeningEnabled
                         ) {
-
                             broadcastJarvisState("LISTENING")
-                            startListening()
+                            restartListening()
                         }
                     }
                 }
 
-                override fun onError(
-                    utteranceId: String?
-                ) {
-
+                override fun onError(utteranceId: String?) {
                     handler.post {
-
                         speaking = false
 
                         if (
                             !processing &&
                             listeningEnabled
                         ) {
-
                             broadcastJarvisState("LISTENING")
-                            startListening()
+                            restartListening()
                         }
                     }
                 }
@@ -1378,48 +1363,36 @@ class JarvisListeningService : Service(), RecognitionListener {
     // =====================================================
 
     override fun onError(error: Int) {
-
         if (
             !speaking &&
             !processing &&
             listeningEnabled
         ) {
-
             broadcastJarvisState("LISTENING")
         }
 
         restartListening()
     }
 
-    override fun onReadyForSpeech(
-        params: Bundle?
-    ) {
-
+    override fun onReadyForSpeech(params: Bundle?) {
         if (
             !speaking &&
             !processing &&
             listeningEnabled
         ) {
-
             broadcastJarvisState("LISTENING")
         }
     }
 
     override fun onBeginningOfSpeech() {}
 
-    override fun onRmsChanged(
-        rmsdB: Float
-    ) {}
+    override fun onRmsChanged(rmsdB: Float) {}
 
-    override fun onBufferReceived(
-        buffer: ByteArray?
-    ) {}
+    override fun onBufferReceived(buffer: ByteArray?) {}
 
     override fun onEndOfSpeech() {}
 
-    override fun onPartialResults(
-        partialResults: Bundle?
-    ) {}
+    override fun onPartialResults(partialResults: Bundle?) {}
 
     override fun onEvent(
         eventType: Int,
@@ -1437,7 +1410,6 @@ class JarvisListeningService : Service(), RecognitionListener {
     ): Int {
 
         if (!serviceReady) {
-
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -1445,26 +1417,20 @@ class JarvisListeningService : Service(), RecognitionListener {
         when (intent?.action) {
 
             ACTION_TEXT_COMMAND -> {
-
                 val message =
                     intent.getStringExtra("message")
 
                 if (!message.isNullOrBlank()) {
-
                     handler.post {
-
                         recognizer?.cancel()
                         waitingForCommand = false
-
                         processUserCommand(message)
                     }
                 }
             }
 
             ACTION_LISTEN_NOW -> {
-
                 handler.post {
-
                     listeningEnabled = true
 
                     listeningPrefs.edit()
@@ -1489,7 +1455,6 @@ class JarvisListeningService : Service(), RecognitionListener {
             }
 
             ACTION_STOP -> {
-
                 listeningEnabled = false
 
                 listeningPrefs.edit()
@@ -1500,11 +1465,9 @@ class JarvisListeningService : Service(), RecognitionListener {
                     .apply()
 
                 handler.removeCallbacksAndMessages(null)
-
                 recognizer?.cancel()
 
                 broadcastJarvisState("STOPPED")
-
                 stopSelf(startId)
 
                 return START_NOT_STICKY
@@ -1525,7 +1488,6 @@ class JarvisListeningService : Service(), RecognitionListener {
         handler.removeCallbacksAndMessages(null)
 
         if (receiverRegistered) {
-
             try {
                 unregisterReceiver(whatsappReceiver)
             } catch (_: Exception) {
@@ -1544,7 +1506,5 @@ class JarvisListeningService : Service(), RecognitionListener {
         super.onDestroy()
     }
 
-    override fun onBind(
-        intent: Intent?
-    ): IBinder? = null
+    override fun onBind(intent: Intent?): IBinder? = null
 }
