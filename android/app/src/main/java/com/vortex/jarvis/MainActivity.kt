@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -36,12 +37,17 @@ class MainActivity : Activity() {
             displayZoomControls = false
         }
 
+        webView.addJavascriptInterface(
+            JarvisBridge(),
+            "AndroidJarvis"
+        )
+
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(
                 view: WebView?,
                 url: String?
             ): Boolean {
-                return false
+                return url?.startsWith(webUrl) != false
             }
         }
 
@@ -56,11 +62,70 @@ class MainActivity : Activity() {
         }
     }
 
+    inner class JarvisBridge {
+
+        @JavascriptInterface
+        fun sendCommand(message: String) {
+            runOnUiThread {
+                val intent = Intent(
+                    this@MainActivity,
+                    JarvisListeningService::class.java
+                ).apply {
+                    action = "com.vortex.jarvis.TEXT_COMMAND"
+                    putExtra("message", message)
+                }
+
+                try {
+                    startService(intent)
+                } catch (e: Exception) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "No se pudo enviar el comando",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun startJarvis() {
+            runOnUiThread {
+                val intent = Intent(
+                    this@MainActivity,
+                    JarvisListeningService::class.java
+                )
+
+                try {
+                    startForegroundService(intent)
+                } catch (e: Exception) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "No se pudo iniciar JARVIS",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun stopJarvis() {
+            runOnUiThread {
+                stopService(
+                    Intent(
+                        this@MainActivity,
+                        JarvisListeningService::class.java
+                    )
+                )
+            }
+        }
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         webView.saveState(outState)
     }
 
+    @Deprecated("Deprecated in Android")
     override fun onBackPressed() {
         if (webView.canGoBack()) {
             webView.goBack()
