@@ -1,6 +1,9 @@
 
 package com.vortex.jarvis
 
+import android.app.PendingIntent
+import android.app.RemoteInput
+import android.os.Bundle
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
@@ -44,6 +47,17 @@ class JarvisListeningService : Service(), RecognitionListener {
     private var processing = false
     private var speaking = false
     private var receiverRegistered = false
+    private enum class WhatsAppReplyState {
+    ASK_REPLY,
+    CAPTURE_REPLY,
+    CONFIRM_REPLY
+}
+
+private var whatsappReplyState: WhatsAppReplyState? = null
+private var pendingReplyIntent: PendingIntent? = null
+private var pendingRemoteInput: RemoteInput? = null
+private var whatsappDraft = ""
+private var whatsappSender = ""
 
     private val handler = Handler(Looper.getMainLooper())
 
