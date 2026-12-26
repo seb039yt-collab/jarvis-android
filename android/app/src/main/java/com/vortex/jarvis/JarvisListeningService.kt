@@ -3,7 +3,6 @@ package com.vortex.jarvis
 
 import android.Manifest
 import android.app.PendingIntent
-import android.app.RemoteInput
 import android.os.Bundle
 import android.app.Notification
 import android.app.NotificationChannel
@@ -67,7 +66,7 @@ class JarvisListeningService : Service(), RecognitionListener {
 
     private var whatsappReplyState: WhatsAppReplyState? = null
     private var pendingReplyIntent: PendingIntent? = null
-    private var pendingRemoteInput: RemoteInput? = null
+    private var pendingRemoteInput: AndroidRemoteInput? = null
     private var whatsappDraft = ""
     private var whatsappSender = ""
 
@@ -110,7 +109,7 @@ class JarvisListeningService : Service(), RecognitionListener {
 
             @Suppress("DEPRECATION")
             val remoteInput =
-                intent?.getParcelableExtra<RemoteInput>(
+                intent?.getParcelableExtra<AndroidRemoteInput>(
                     "reply_remote_input"
                 )
 
