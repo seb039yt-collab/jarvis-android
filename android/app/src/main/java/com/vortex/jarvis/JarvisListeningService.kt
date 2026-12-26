@@ -919,11 +919,22 @@ private var whatsappSender = ""
     ) {}
 
     override fun onStartCommand(
-        intent: Intent?,
-        flags: Int,
-        startId: Int
-    ): Int {
-        return START_STICKY
+    intent: Intent?,
+    flags: Int,
+    startId: Int
+): Int {
+
+    if (intent?.action == "com.vortex.jarvis.TEXT_COMMAND") {
+        val message = intent.getStringExtra("message")
+
+        if (!message.isNullOrBlank()) {
+            handler.post {
+                processUserCommand(message)
+            }
+        }
+    }
+
+    return START_STICKY
     }
 
     override fun onDestroy() {
