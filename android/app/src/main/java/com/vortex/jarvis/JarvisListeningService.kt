@@ -898,7 +898,7 @@ class JarvisListeningService : Service(), RecognitionListener {
     ): Int {
         when (intent?.action) {
             ACTION_TEXT_COMMAND -> {
-                val command = intent.getStringExtra("command").orEmpty()
+                val command = intent.getStringExtra("message").orEmpty()
                 if (command.isNotBlank()) {
                     processUserCommand(command)
                 }
