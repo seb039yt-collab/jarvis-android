@@ -21,14 +21,16 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Dar permisos a Gradle
-        run: chmod +x android/gradlew
+      - name: Instalar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
 
-      - name: Compilar APK
+      - name: Compilar JARVIS
         working-directory: android
-        run: ./gradlew assembleDebug
+        run: gradle assembleDebug
 
-      - name: Guardar APK
+      - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
           name: JARVIS-Android
