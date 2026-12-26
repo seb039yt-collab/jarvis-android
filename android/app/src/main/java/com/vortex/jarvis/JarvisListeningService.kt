@@ -89,7 +89,13 @@ class JarvisListeningService : Service(), RecognitionListener {
             }, 1000)
         }
     }
-
+private fun broadcastJarvisState(state: String) {
+    val intent = Intent("com.vortex.jarvis.JARVIS_STATE").apply {
+        setPackage(packageName)
+        putExtra("state", state)
+    }
+    sendBroadcast(intent)
+}
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
