@@ -321,24 +321,17 @@ class JarvisListeningService : Service(), RecognitionListener {
 
             try {
                 val alarmIntent = Intent(
-                    AlarmClock.ACTION_SET_ALARM
-                ).apply {
-                    putExtra(AlarmClock.EXTRA_HOUR, hour)
-                    putExtra(AlarmClock.EXTRA_MINUTES, minute)
-                    putExtra(
-                        AlarmClock.EXTRA_MESSAGE,
-                        "Alarma de JARVIS"
-                    )
-                    putExtra(AlarmClock.EXTRA_SKIP_UI, false)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    "android.intent.action.SET_ALARM"
+).apply {
+    putExtra("android.intent.extra.alarm.HOUR", hour)
+    putExtra("android.intent.extra.alarm.MINUTES", minute)
+    putExtra(
+        "android.intent.extra.alarm.MESSAGE",
+        "Alarma de JARVIS"
+    )
+    putExtra("android.intent.extra.alarm.SKIP_UI", false)
+    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-
-                startActivity(alarmIntent)
-                speak("Abriendo el reloj para configurar la alarma.")
-            } catch (e: Exception) {
-                speak("No pude abrir la aplicación de reloj.")
-            }
-            return true
         }
 
         // AJUSTES
