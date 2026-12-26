@@ -76,7 +76,7 @@ class MainActivity : Activity() {
                 }
 
                 try {
-                    startService(intent)
+                    startForegroundService(intent)
                 } catch (e: Exception) {
                     Toast.makeText(
                         this@MainActivity,
@@ -98,12 +98,12 @@ class MainActivity : Activity() {
                 }
 
                 try {
-                    startService(intent)
+                    startForegroundService(intent)
                 } catch (e: Exception) {
                     Toast.makeText(
                         this@MainActivity,
-                        "No se pudo activar el micrófono",
-                        Toast.LENGTH_SHORT
+                        "No se pudo activar JARVIS. Comprueba los permisos.",
+                        Toast.LENGTH_LONG
                     ).show()
                 }
             }
@@ -112,13 +112,13 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun startJarvis() {
             runOnUiThread {
-                val intent = Intent(
-                    this@MainActivity,
-                    JarvisListeningService::class.java
-                )
-
                 try {
-                    startForegroundService(intent)
+                    startForegroundService(
+                        Intent(
+                            this@MainActivity,
+                            JarvisListeningService::class.java
+                        )
+                    )
                 } catch (e: Exception) {
                     Toast.makeText(
                         this@MainActivity,
