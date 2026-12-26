@@ -210,39 +210,158 @@ private var whatsappSender = ""
     }
 
     override fun onResults(results: android.os.Bundle?) {
-        val matches = results?.getStringArrayList(
-            SpeechRecognizer.RESULTS_RECOGNITION
-        )
+    val matches = results?.getStringArrayList(
+        SpeechRecognizer.RESULTS_RECOGNITION
+    )
 
-        val spokenText = matches?.firstOrNull()
-            ?.trim()
-            ?.lowercase(Locale.ROOT)
-            .orEmpty()
+    val spokenText = matches?.firstOrNull()
+        ?.trim()
+        ?.lowercase(Locale.ROOT)
+        .orEmpty()
 
-        if (spokenText.isEmpty()) {
-            restartListening()
+    if (spokenText.isEmpty()) {
+        restartListening()
+        return
+    }
+
+    // CONVERSACIÓN DE WHATSAPP
+    when (whatsappReplyState) {
+
+        WhatsAppReplyState.ASK_REPLY -> {
+            if (
+                spokenText.contains("sí") ||
+                spokenText.contains("si") ||
+                spokenText.contains("claro") ||
+                spokenText.contains("responder")
+            ) {
+                whatsappReplyState =
+                    WhatsAppReplyState.CAPTURE_REPLY
+
+                speak("¿Qué desea responderle a $whatsappSender?")
+            } else if (
+                spokenText.contains("no") ||
+                spokenText.contains("cancelar")
+            ) {
+                whatsappReplyState = null
+                pendingReplyIntent = null
+                pendingRemoteInput = null
+
+                speak("De acuerdo, señor.")
+            } else {
+                speak("No entendí. ¿Desea responder?")
+            }
             return
         }
 
-        if (!waitingForCommand) {
-            if (spokenText.contains("jarvis")) {
-                val command = spokenText
-                    .substringAfter("jarvis")
-                    .trim()
+        WhatsAppReplyState.CAPTURE_REPLY -> {
+            whatsappDraft = spokenText
 
-                if (command.isNotEmpty()) {
-                    processUserCommand(command)
-                } else {
-                    waitingForCommand = true
-                    speak("Te escucho.")
-                }
+            whatsappReplyState =
+                WhatsAppReplyState.CONFIRM_REPLY
+
+            speak("He entendido: $whatsappDraft. ¿La envío?")
+            return
+        }
+
+        WhatsAppReplyState.CONFIRM_REPLY -> {
+            if (
+                spokenText.contains("sí") ||
+                spokenText.contains("si") ||
+                spokenText.contains("envíala") ||
+                spokenText.contains("enviala")
+            ) {
+                sendWhatsAppReply()
+            } else if (
+                spokenText.contains("no") ||
+                spokenText.contains("cancelar")
+            ) {
+                whatsappReplyState = null
+                pendingReplyIntent = null
+                pendingRemoteInput = null
+                whatsappDraft = ""
+
+                speak("Respuesta cancelada, señor.")
             } else {
-                restartListening()
+                speak("No entendí. ¿Desea que la envíe?")
+            }
+            return
+        }
+
+        null -> {
+            // Continúa con el reconocimiento habitual.
+        }
+    }
+
+    // RECONOCIMIENTO NORMAL DE JARVIS
+    if (!waitingForCommand) {
+        if (spokenText.contains("jarvis")) {
+            val command = spokenText
+                .substringAfter("jarvis")
+                .trim()
+
+            if (command.isNotEmpty()) {
+                processUserCommand(command)
+            } else {
+                waitingForCommand = true
+                speak("Te escucho.")
             }
         } else {
-            waitingForCommand = false
-            processUserCommand(spokenText)
+            restartListening()
         }
+    } else {
+        waitingForCommand = false
+        processUserCommand(spokenText)
+    }
+    }
+
+    private fun sendWhatsAppReply() {
+    val pendingIntent = pendingReplyIntent
+    val remoteInput = pendingRemoteInput
+
+    if (pendingIntent == null || remoteInput == null) {
+        whatsappReplyState = null
+        speak("No puedo enviar la respuesta porque WhatsApp no proporcionó la opción de respuesta rápida.")
+        return
+    }
+
+    try {
+        val fillInIntent = Intent()
+
+        val results = Bundle().apply {
+            putCharSequence(
+                remoteInput.resultKey,
+                whatsappDraft
+            )
+        }
+
+        RemoteInput.addResultsToIntent(
+            arrayOf(remoteInput),
+            fillInIntent,
+            results
+        )
+
+        pendingIntent.send(this, 0, fillInIntent)
+
+        whatsappReplyState = null
+        pendingReplyIntent = null
+        pendingRemoteInput = null
+        whatsappDraft = ""
+
+        speak("Respuesta enviada, señor.")
+
+    } catch (e: PendingIntent.CanceledException) {
+        whatsappReplyState = null
+        pendingReplyIntent = null
+        pendingRemoteInput = null
+
+        speak("No pude enviar la respuesta. La notificación ya no está disponible.")
+    } catch (e: Exception) {
+        whatsappReplyState = null
+        pendingReplyIntent = null
+        pendingRemoteInput = null
+
+        speak("Ocurrió un error al enviar la respuesta.")
+    }
     }
 
     private fun processUserCommand(message: String) {
