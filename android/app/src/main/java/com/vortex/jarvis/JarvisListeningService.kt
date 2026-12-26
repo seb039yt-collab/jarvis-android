@@ -1,7 +1,7 @@
+
 package com.vortex.jarvis
 
 import android.Manifest
-import android.app.AlarmClock
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -80,10 +80,12 @@ class JarvisListeningService : Service(), RecognitionListener {
             filter,
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
+
         receiverRegistered = true
 
         tts = TextToSpeech(this) { status ->
             ttsReady = status == TextToSpeech.SUCCESS
+
             if (ttsReady) {
                 tts?.language = Locale("es", "CO")
             }
@@ -111,6 +113,7 @@ class JarvisListeningService : Service(), RecognitionListener {
             setPackage(packageName)
             putExtra("state", state)
         }
+
         sendBroadcast(intent)
     }
 
@@ -158,6 +161,7 @@ class JarvisListeningService : Service(), RecognitionListener {
             }
 
             recognizer?.startListening(intent)
+
         } catch (e: Exception) {
             restartListening()
         }
@@ -215,7 +219,7 @@ class JarvisListeningService : Service(), RecognitionListener {
 
     private fun handlePhoneCommand(command: String): Boolean {
 
-        // LINTERNА
+        // LINTERNA
         if (command.contains("linterna") ||
             command.contains("flash")) {
 
@@ -321,17 +325,26 @@ class JarvisListeningService : Service(), RecognitionListener {
 
             try {
                 val alarmIntent = Intent(
-    "android.intent.action.SET_ALARM"
-).apply {
-    putExtra("android.intent.extra.alarm.HOUR", hour)
-    putExtra("android.intent.extra.alarm.MINUTES", minute)
-    putExtra(
-        "android.intent.extra.alarm.MESSAGE",
-        "Alarma de JARVIS"
-    )
-    putExtra("android.intent.extra.alarm.SKIP_UI", false)
-    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    "android.intent.action.SET_ALARM"
+                ).apply {
+                    putExtra("android.intent.extra.alarm.HOUR", hour)
+                    putExtra("android.intent.extra.alarm.MINUTES", minute)
+                    putExtra(
+                        "android.intent.extra.alarm.MESSAGE",
+                        "Alarma de JARVIS"
+                    )
+                    putExtra("android.intent.extra.alarm.SKIP_UI", false)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
+
+                startActivity(alarmIntent)
+                speak("Abriendo el reloj para configurar la alarma.")
+
+            } catch (e: Exception) {
+                speak("No pude abrir la aplicación de reloj.")
+            }
+
+            return true
         }
 
         // AJUSTES
@@ -339,6 +352,7 @@ class JarvisListeningService : Service(), RecognitionListener {
             command.contains("abre configuracion") ||
             command.contains("abre configuraciones") ||
             command.contains("abre los ajustes")) {
+
             try {
                 startActivity(
                     Intent(Settings.ACTION_SETTINGS).apply {
@@ -346,9 +360,11 @@ class JarvisListeningService : Service(), RecognitionListener {
                     }
                 )
                 speak("Abriendo los ajustes.")
+
             } catch (e: Exception) {
                 speak("No pude abrir los ajustes.")
             }
+
             return true
         }
 
@@ -358,6 +374,7 @@ class JarvisListeningService : Service(), RecognitionListener {
              command.contains("abrir") ||
              command.contains("inicia") ||
              command.contains("pon"))) {
+
             openApp("Spotify", "com.spotify.music")
             return true
         }
@@ -367,6 +384,7 @@ class JarvisListeningService : Service(), RecognitionListener {
             (command.contains("abre") ||
              command.contains("abrir") ||
              command.contains("inicia"))) {
+
             openApp("YouTube", "com.google.android.youtube")
             return true
         }
@@ -376,16 +394,17 @@ class JarvisListeningService : Service(), RecognitionListener {
             (command.contains("abre") ||
              command.contains("abrir") ||
              command.contains("inicia"))) {
+
             openApp("WhatsApp", "com.whatsapp")
             return true
         }
 
         // CÁMARA
-        if ((command.contains("camara") ||
-             command.contains("cámara")) &&
+        if (command.contains("camara") &&
             (command.contains("abre") ||
              command.contains("abrir") ||
              command.contains("inicia"))) {
+
             try {
                 startActivity(
                     Intent(
@@ -394,10 +413,13 @@ class JarvisListeningService : Service(), RecognitionListener {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                 )
+
                 speak("Abriendo la cámara.")
+
             } catch (e: Exception) {
                 speak("No pude abrir la cámara.")
             }
+
             return true
         }
 
@@ -408,6 +430,7 @@ class JarvisListeningService : Service(), RecognitionListener {
 
         if (callMatch != null) {
             var contactName = callMatch.groupValues[1].trim()
+
             val viaWhatsApp =
                 contactName.contains("por whatsapp") ||
                 contactName.contains("en whatsapp") ||
@@ -436,6 +459,7 @@ class JarvisListeningService : Service(), RecognitionListener {
                 this,
                 Manifest.permission.CAMERA
             ) != PackageManager.PERMISSION_GRANTED) {
+
             speak("Necesito permiso de cámara para controlar la linterna.")
             return
         }
@@ -460,8 +484,10 @@ class JarvisListeningService : Service(), RecognitionListener {
                 if (enabled) "Linterna encendida."
                 else "Linterna apagada."
             )
+
         } catch (e: SecurityException) {
             speak("No tengo permiso para controlar la linterna.")
+
         } catch (e: Exception) {
             speak("No pude cambiar el estado de la linterna.")
         }
@@ -472,6 +498,7 @@ class JarvisListeningService : Service(), RecognitionListener {
                 this,
                 Manifest.permission.READ_CONTACTS
             ) != PackageManager.PERMISSION_GRANTED) {
+
             speak("Necesito permiso para consultar tus contactos.")
             return
         }
@@ -487,6 +514,7 @@ class JarvisListeningService : Service(), RecognitionListener {
 
         if (viaWhatsApp) {
             val digits = number.filter { it.isDigit() }
+
             val internationalNumber = when {
                 digits.startsWith("57") -> digits
                 digits.length == 10 -> "57$digits"
@@ -503,12 +531,15 @@ class JarvisListeningService : Service(), RecognitionListener {
                 }
 
                 startActivity(intent)
+
                 speak(
                     "Abriendo el chat de ${contact.first} en WhatsApp. Para iniciar la llamada, pulsa el botón de llamada en WhatsApp."
                 )
+
             } catch (e: Exception) {
                 speak("No pude abrir WhatsApp. Comprueba que esté instalado.")
             }
+
             return
         }
 
@@ -516,6 +547,7 @@ class JarvisListeningService : Service(), RecognitionListener {
                 this,
                 Manifest.permission.CALL_PHONE
             ) != PackageManager.PERMISSION_GRANTED) {
+
             speak("Necesito permiso para realizar llamadas telefónicas.")
             return
         }
@@ -530,8 +562,10 @@ class JarvisListeningService : Service(), RecognitionListener {
 
             startActivity(intent)
             speak("Llamando a ${contact.first}.")
+
         } catch (e: SecurityException) {
             speak("No tengo permiso para realizar esa llamada.")
+
         } catch (e: Exception) {
             speak("No pude iniciar la llamada.")
         }
@@ -551,10 +585,12 @@ class JarvisListeningService : Service(), RecognitionListener {
                 arrayOf("%$name%"),
                 "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
             )?.use { cursor ->
+
                 if (cursor.moveToFirst()) {
                     val nameIndex = cursor.getColumnIndex(
                         ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME
                     )
+
                     val numberIndex = cursor.getColumnIndex(
                         ContactsContract.CommonDataKinds.Phone.NUMBER
                     )
@@ -565,8 +601,10 @@ class JarvisListeningService : Service(), RecognitionListener {
                             cursor.getString(numberIndex)
                         )
                     } else null
+
                 } else null
             }
+
         } catch (e: Exception) {
             null
         }
@@ -584,6 +622,7 @@ class JarvisListeningService : Service(), RecognitionListener {
             } else {
                 speak("No encuentro la aplicación $label.")
             }
+
         } catch (e: Exception) {
             speak("No pude abrir $label.")
         }
@@ -638,6 +677,7 @@ class JarvisListeningService : Service(), RecognitionListener {
                 }
 
                 connection.disconnect()
+
             } catch (e: Exception) {
                 reply = "Tengo problemas de conexión."
             }
@@ -666,6 +706,7 @@ class JarvisListeningService : Service(), RecognitionListener {
                 override fun onDone(utteranceId: String?) {
                     handler.post {
                         speaking = false
+
                         if (!processing) {
                             broadcastJarvisState("LISTENING")
                             startListening()
@@ -676,6 +717,7 @@ class JarvisListeningService : Service(), RecognitionListener {
                 override fun onError(utteranceId: String?) {
                     handler.post {
                         speaking = false
+
                         if (!processing) {
                             broadcastJarvisState("LISTENING")
                             startListening()
@@ -697,6 +739,7 @@ class JarvisListeningService : Service(), RecognitionListener {
         if (!speaking && !processing) {
             broadcastJarvisState("LISTENING")
         }
+
         restartListening()
     }
 
