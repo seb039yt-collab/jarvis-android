@@ -12,6 +12,8 @@ const isAndroid = !!window.AndroidJarvis;
 let waiting = false;
 let recognition = null;
 let listening = false;
+let nativeListening = false;
+let nativeState = "STOPPED";
 
 function addLine(who, message) {
   const p = document.createElement("p");
@@ -39,6 +41,75 @@ function speak(message) {
 
   window.speechSynthesis.speak(utterance);
 }
+
+// ======================================
+// ESTADO REAL DEL JARVIS EN ANDROID
+// ======================================
+
+function updateJarvisState(state) {
+  if (!isAndroid) return;
+
+  nativeState = state;
+
+  nativeListening = [
+    "STARTING",
+    "LISTENING",
+    "SPEAKING",
+    "PROCESSING"
+  ].includes(state);
+
+  switch (state) {
+    case "STARTING":
+      voiceButton.textContent = "⏳";
+      statusText.textContent = "ACTIVANDO ESCUCHA";
+      break;
+
+    case "LISTENING":
+      voiceButton.textContent = "⏹️";
+      statusText.textContent = "ESCUCHANDO";
+      break;
+
+    case "SPEAKING":
+      voiceButton.textContent = "⏹️";
+      statusText.textContent = "JARVIS HABLANDO";
+      break;
+
+    case "PROCESSING":
+      voiceButton.textContent = "⏹️";
+      statusText.textContent = "PROCESANDO";
+      break;
+
+    case "ERROR":
+      voiceButton.textContent = "🎙️";
+      statusText.textContent = "ERROR DE ESCUCHA";
+      break;
+
+    case "STOPPED":
+    default:
+      voiceButton.textContent = "🎙️";
+      statusText.textContent = "SISTEMA EN LÍNEA";
+      nativeListening = false;
+      break;
+  }
+}
+
+// Android llama esta función cuando cambia el estado.
+window.updateJarvisState = updateJarvisState;
+
+function syncNativeState() {
+  if (!isAndroid) return;
+
+  try {
+    const state = window.AndroidJarvis.getListeningState();
+    updateJarvisState(state);
+  } catch (error) {
+    console.error("No se pudo consultar el estado de JARVIS:", error);
+  }
+}
+
+// ======================================
+// ENVÍO DE MENSAJES
+// ======================================
 
 async function handleSend() {
   const message = input.value.trim();
@@ -119,36 +190,31 @@ input.addEventListener("keydown", event => {
   }
 });
 
+// ======================================
 // MICRÓFONO NATIVO DE ANDROID
+// ======================================
 
 if (isAndroid) {
-
-  let nativeListening = false;
 
   voiceButton.addEventListener("click", () => {
 
     try {
-
       if (!nativeListening) {
+
+        updateJarvisState("STARTING");
 
         window.AndroidJarvis.listenNow();
 
-        nativeListening = true;
-        voiceButton.textContent = "⏹️";
-        statusText.textContent = "ACTIVANDO ESCUCHA";
-
         addLine(
           "SISTEMA",
-          "JARVIS está activando la escucha continua."
+          "Activando escucha continua de JARVIS."
         );
 
       } else {
 
         window.AndroidJarvis.stopJarvis();
 
-        nativeListening = false;
-        voiceButton.textContent = "🎙️";
-        statusText.textContent = "SISTEMA EN LÍNEA";
+        updateJarvisState("STOPPED");
 
         addLine(
           "SISTEMA",
@@ -163,13 +229,32 @@ if (isAndroid) {
         "No se pudo controlar el micrófono nativo."
       );
 
+      syncNativeState();
     }
-
   });
+
+  // Recuperar el estado al abrir o volver a la aplicación.
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) {
+      syncNativeState();
+    }
+  });
+
+  window.addEventListener("focus", syncNativeState);
+
+  // Consultar el estado inicial.
+  window.addEventListener("load", () => {
+    syncNativeState();
+  });
+
+  // También consultar inmediatamente por si la página ya cargó.
+  syncNativeState();
 
 } else {
 
+  // ======================================
   // RECONOCIMIENTO DE VOZ PARA NAVEGADORES
+  // ======================================
 
   const SpeechRecognition =
     window.SpeechRecognition ||
@@ -236,7 +321,9 @@ if (isAndroid) {
   }
 }
 
+// ======================================
 // DETENER VOZ DEL NAVEGADOR CON CLIC DERECHO
+// ======================================
 
 voiceButton.addEventListener("contextmenu", event => {
   event.preventDefault();
@@ -246,7 +333,9 @@ voiceButton.addEventListener("contextmenu", event => {
   }
 });
 
+// ======================================
 // SERVICE WORKER
+// ======================================
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
