@@ -173,31 +173,32 @@ private var whatsappSender = ""
     }
 
     private fun startListening() {
-        if (processing || speaking || recognizer == null) return
+    if (!listeningEnabled) return
+    if (processing || speaking || recognizer == null) return
 
-        try {
-            val intent = Intent(
-                RecognizerIntent.ACTION_RECOGNIZE_SPEECH
-            ).apply {
-                putExtra(
-                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-                )
-                putExtra(
-                    RecognizerIntent.EXTRA_LANGUAGE,
-                    "es-CO"
-                )
-                putExtra(
-                    RecognizerIntent.EXTRA_PARTIAL_RESULTS,
-                    false
-                )
-            }
-
-            recognizer?.startListening(intent)
-
-        } catch (e: Exception) {
-            restartListening()
+    try {
+        val intent = Intent(
+            RecognizerIntent.ACTION_RECOGNIZE_SPEECH
+        ).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+            )
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE,
+                "es-CO"
+            )
+            putExtra(
+                RecognizerIntent.EXTRA_PARTIAL_RESULTS,
+                false
+            )
         }
+
+        recognizer?.startListening(intent)
+
+    } catch (e: Exception) {
+        restartListening()
+    }
     }
 
     private fun restartListening() {
