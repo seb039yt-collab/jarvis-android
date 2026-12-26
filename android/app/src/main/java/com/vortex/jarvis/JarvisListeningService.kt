@@ -1,3 +1,4 @@
+
 package com.vortex.jarvis
 
 import android.app.Notification
@@ -48,7 +49,6 @@ class JarvisListeningService : Service(), RecognitionListener {
             if (message.isNotBlank() && !processing) {
                 recognizer?.cancel()
                 waitingForCommand = false
-
                 speak("Señor, tiene un mensaje de $sender. Dice: $message")
             }
         }
@@ -56,6 +56,8 @@ class JarvisListeningService : Service(), RecognitionListener {
 
     override fun onCreate() {
         super.onCreate()
+
+        broadcastJarvisState("STARTING")
 
         createNotificationChannel()
         startForeground(1, createNotification())
@@ -89,13 +91,15 @@ class JarvisListeningService : Service(), RecognitionListener {
             }, 1000)
         }
     }
-private fun broadcastJarvisState(state: String) {
-    val intent = Intent("com.vortex.jarvis.JARVIS_STATE").apply {
-        setPackage(packageName)
-        putExtra("state", state)
+
+    private fun broadcastJarvisState(state: String) {
+        val intent = Intent("com.vortex.jarvis.JARVIS_STATE").apply {
+            setPackage(packageName)
+            putExtra("state", state)
+        }
+        sendBroadcast(intent)
     }
-    sendBroadcast(intent)
-}
+
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
@@ -174,7 +178,7 @@ private fun broadcastJarvisState(state: String) {
                     .trim()
 
                 if (command.isNotEmpty()) {
-                    sendToJarvis(command)
+                    processUserCommand(command)
                 } else {
                     waitingForCommand = true
                     speak("Te escucho.")
@@ -184,12 +188,74 @@ private fun broadcastJarvisState(state: String) {
             }
         } else {
             waitingForCommand = false
-            sendToJarvis(spokenText)
+            processUserCommand(spokenText)
+        }
+    }
+
+    private fun processUserCommand(message: String) {
+        val command = message.lowercase(Locale.ROOT)
+
+        val wantsToOpen = listOf(
+            "abre", "abrir", "inicia", "iniciar",
+            "lanza", "lanzar", "ejecuta", "ejecutar"
+        ).any { command.contains(it) }
+
+        if (!wantsToOpen) {
+            sendToJarvis(message)
+            return
+        }
+
+        when {
+            command.contains("youtube") -> {
+                openApp("YouTube", "com.google.android.youtube")
+            }
+
+            command.contains("whatsapp") -> {
+                openApp("WhatsApp", "com.whatsapp")
+            }
+
+            command.contains("cámara") ||
+            command.contains("camara") -> {
+                try {
+                    val camera = Intent(
+                        android.provider.MediaStore.ACTION_IMAGE_CAPTURE
+                    ).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+
+                    startActivity(camera)
+                    speak("Abriendo la cámara.")
+
+                } catch (e: Exception) {
+                    speak("No pude abrir la cámara.")
+                }
+            }
+
+            else -> sendToJarvis(message)
+        }
+    }
+
+    private fun openApp(label: String, packageName: String) {
+        try {
+            val launchIntent = packageManager
+                .getLaunchIntentForPackage(packageName)
+
+            if (launchIntent != null) {
+                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(launchIntent)
+                speak("Abriendo $label.")
+            } else {
+                speak("No encuentro la aplicación $label.")
+            }
+
+        } catch (e: Exception) {
+            speak("No pude abrir $label.")
         }
     }
 
     private fun sendToJarvis(message: String) {
         processing = true
+        broadcastJarvisState("PROCESSING")
 
         thread {
             var reply = "No pude conectarme con mi sistema."
@@ -253,6 +319,7 @@ private fun broadcastJarvisState(state: String) {
         }
 
         speaking = true
+        broadcastJarvisState("SPEAKING")
 
         tts?.setOnUtteranceProgressListener(
             object : UtteranceProgressListener() {
@@ -263,6 +330,7 @@ private fun broadcastJarvisState(state: String) {
                     handler.post {
                         speaking = false
                         if (!processing) {
+                            broadcastJarvisState("LISTENING")
                             startListening()
                         }
                     }
@@ -272,6 +340,7 @@ private fun broadcastJarvisState(state: String) {
                     handler.post {
                         speaking = false
                         if (!processing) {
+                            broadcastJarvisState("LISTENING")
                             startListening()
                         }
                     }
@@ -288,14 +357,18 @@ private fun broadcastJarvisState(state: String) {
     }
 
     override fun onError(error: Int) {
-    if (!speaking && !processing) {
-        broadcastJarvisState("LISTENING")
+        if (!speaking && !processing) {
+            broadcastJarvisState("LISTENING")
+        }
+        restartListening()
     }
-    restartListening()
-    }
-    
 
-    override fun onReadyForSpeech(params: android.os.Bundle?) {}
+    override fun onReadyForSpeech(params: android.os.Bundle?) {
+        if (!speaking && !processing) {
+            broadcastJarvisState("LISTENING")
+        }
+    }
+
     override fun onBeginningOfSpeech() {}
     override fun onRmsChanged(rmsdB: Float) {}
     override fun onBufferReceived(buffer: ByteArray?) {}
