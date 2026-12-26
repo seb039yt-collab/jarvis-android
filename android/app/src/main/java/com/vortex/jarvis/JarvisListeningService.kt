@@ -4,7 +4,10 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -15,6 +18,7 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -28,17 +32,45 @@ class JarvisListeningService : Service(), RecognitionListener {
     private var ttsReady = false
     private var waitingForCommand = false
     private var processing = false
+    private var speaking = false
+    private var receiverRegistered = false
 
     private val handler = Handler(Looper.getMainLooper())
 
     private val apiUrl =
         "https://jarvis-api.obsidianboythe.workers.dev/"
 
+    private val whatsappReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val sender = intent?.getStringExtra("sender") ?: "Alguien"
+            val message = intent?.getStringExtra("message") ?: ""
+
+            if (message.isNotBlank() && !processing) {
+                recognizer?.cancel()
+                waitingForCommand = false
+
+                speak("Señor, tiene un mensaje de $sender. Dice: $message")
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
 
         createNotificationChannel()
         startForeground(1, createNotification())
+
+        val filter = IntentFilter(
+            "com.vortex.jarvis.WHATSAPP_NOTIFICATION"
+        )
+
+        ContextCompat.registerReceiver(
+            this,
+            whatsappReceiver,
+            filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        receiverRegistered = true
 
         tts = TextToSpeech(this) { status ->
             ttsReady = status == TextToSpeech.SUCCESS
@@ -74,14 +106,14 @@ class JarvisListeningService : Service(), RecognitionListener {
     private fun createNotification(): Notification {
         return NotificationCompat.Builder(this, "jarvis_listening")
             .setContentTitle("JARVIS está activo")
-            .setContentText("Escuchando la palabra de activación")
+            .setContentText("Escuchando y atento a tus mensajes")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)
             .build()
     }
 
     private fun startListening() {
-        if (processing || recognizer == null) return
+        if (processing || speaking || recognizer == null) return
 
         try {
             val intent = Intent(
@@ -164,6 +196,7 @@ class JarvisListeningService : Service(), RecognitionListener {
                 connection.connectTimeout = 15000
                 connection.readTimeout = 30000
                 connection.doOutput = true
+
                 connection.setRequestProperty(
                     "Content-Type",
                     "application/json"
@@ -213,6 +246,8 @@ class JarvisListeningService : Service(), RecognitionListener {
             return
         }
 
+        speaking = true
+
         tts?.setOnUtteranceProgressListener(
             object : UtteranceProgressListener() {
 
@@ -220,6 +255,7 @@ class JarvisListeningService : Service(), RecognitionListener {
 
                 override fun onDone(utteranceId: String?) {
                     handler.post {
+                        speaking = false
                         if (!processing) {
                             startListening()
                         }
@@ -228,6 +264,7 @@ class JarvisListeningService : Service(), RecognitionListener {
 
                 override fun onError(utteranceId: String?) {
                     handler.post {
+                        speaking = false
                         if (!processing) {
                             startListening()
                         }
@@ -253,9 +290,11 @@ class JarvisListeningService : Service(), RecognitionListener {
     override fun onRmsChanged(rmsdB: Float) {}
     override fun onBufferReceived(buffer: ByteArray?) {}
     override fun onEndOfSpeech() {}
+
     override fun onPartialResults(
         partialResults: android.os.Bundle?
     ) {}
+
     override fun onEvent(
         eventType: Int,
         params: android.os.Bundle?
@@ -271,10 +310,18 @@ class JarvisListeningService : Service(), RecognitionListener {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+
+        if (receiverRegistered) {
+            unregisterReceiver(whatsappReceiver)
+            receiverRegistered = false
+        }
+
         recognizer?.destroy()
         recognizer = null
+
         tts?.shutdown()
         tts = null
+
         super.onDestroy()
     }
 
