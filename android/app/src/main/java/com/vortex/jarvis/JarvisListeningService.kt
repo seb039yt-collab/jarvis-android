@@ -44,6 +44,7 @@ class JarvisListeningService : Service(), RecognitionListener {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var waitingForCommand = false
+    private var listeningEnabled = false
     private var processing = false
     private var speaking = false
     private var receiverRegistered = false
