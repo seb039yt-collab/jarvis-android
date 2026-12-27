@@ -165,13 +165,45 @@ class JarvisListeningService : Service(), RecognitionListener {
         }
 
         tts = TextToSpeech(this) { status ->
-            ttsReady = status == TextToSpeech.SUCCESS
-            if (ttsReady) {
-                tts?.language = Locale("es", "CO")
-                val message = pendingSpeech
-                pendingSpeech = null
-                if (!message.isNullOrBlank()) speak(message)
+    ttsReady = status == TextToSpeech.SUCCESS
+
+    if (ttsReady) {
+        tts?.language = Locale("es", "CO")
+
+        tts?.setOnUtteranceProgressListener(
+            object : UtteranceProgressListener() {
+
+                override fun onStart(utteranceId: String?) {
+                    speaking = true
+                }
+
+                override fun onDone(utteranceId: String?) {
+                    finishSpeaking()
+                }
+
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    finishSpeaking()
+                }
+
+                override fun onError(
+                    utteranceId: String?,
+                    errorCode: Int
+                ) {
+                    finishSpeaking()
+                }
             }
+        )
+
+        val message = pendingSpeech
+        pendingSpeech = null
+
+        if (!message.isNullOrBlank()) {
+            speak(message)
+        }
+    } else {
+        broadcastJarvisState("ERROR")
+    }
         }
 
         if (SpeechRecognizer.isRecognitionAvailable(this)) {
